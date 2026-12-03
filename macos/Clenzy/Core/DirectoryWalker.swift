@@ -17,7 +17,7 @@ enum DirectoryWalker {
         files(root: root, minimumAge: minimumAge, exclusions: exclusions, fileManager: fileManager, keepURLs: false, includeHidden: includeHidden)
     }
 
-    static func files(root: URL, minimumAge: Date?, exclusions: [String], fileManager: FileManager, keepURLs: Bool = true, includeHidden: Bool = false) -> WalkStats {
+    static func files(root: URL, minimumAge: Date?, exclusions: [String], fileManager: FileManager, keepURLs: Bool = true, includeHidden: Bool = false, skipPackages: Bool = false) -> WalkStats {
         var stats = WalkStats()
         if isUnreadable(root) {
             stats.accessDenied = true
@@ -31,7 +31,7 @@ enum DirectoryWalker {
         guard let enumerator = fileManager.enumerator(
             at: root,
             includingPropertiesForKeys: keys,
-            options: includeHidden ? [] : [.skipsHiddenFiles],
+            options: (includeHidden ? FileManager.DirectoryEnumerationOptions() : .skipsHiddenFiles).union(skipPackages ? .skipsPackageDescendants : []),
             errorHandler: { _, error in
                 stats.skippedCount += 1
                 let failure = error as NSError

@@ -5,8 +5,9 @@ struct SettingsView: View {
     @State private var exclusion = ""
 
     var body: some View {
-        Form {
-            Section("General") {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 14) {
+            settingsGroup("General") {
                 Toggle("Start at login", isOn: binding(\.startAtLogin))
                 Toggle("Automatically clean at login", isOn: binding(\.cleanAtLogin))
                 Toggle("Show login countdown", isOn: binding(\.showLoginCountdown))
@@ -18,31 +19,29 @@ struct SettingsView: View {
                     Text("Light").tag(AppTheme.light)
                 }
                 Toggle("Show menu bar icon", isOn: binding(\.showMenuBarIcon))
-                Text(loginText).font(.caption).foregroundStyle(.secondary)
+                Text(loginText).font(.caption).foregroundStyle(OpsTheme.secondary)
             }
-            Section("Cleaning") {
+            settingsGroup("Cleaning") {
                 Toggle("User temporary files", isOn: binding(\.cleanTemporaryFiles))
                 Toggle("Supported user caches", isOn: binding(\.cleanUserCaches))
                 Text("System Junk includes home Trash and removes temporary files (including hidden files) older than 24 hours; Help Viewer, Spotlight suggestions, Tips and loose cache files older than 7 days; and diagnostic reports and archived, rotated logs older than 30 days. Documents outside Trash and application data stay.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
                 Toggle("Old reports and archived logs", isOn: binding(\.cleanDiagnosticReports))
                 Toggle("Chrome safe cache", isOn: binding(\.cleanChrome))
                 Toggle("Safari safe cache", isOn: binding(\.cleanSafari))
                 Text("Safari cleaning removes the web cache, including the WebKit network cache. History, bookmarks, cookies, and passwords stay. If the Safari row says access is blocked, turn on Full Disk Access for Clenzy.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
                 Text("Manual Clean includes eligible home Trash files in System Junk and permanently deletes them. Login cleaning never touches Trash. Excluded, protected and inaccessible items stay.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
                 Toggle("Xcode DerivedData", isOn: binding(\.cleanXcodeDerivedData))
-                Toggle("Privacy history cleaning", isOn: .constant(false))
-                    .disabled(true)
-                Text("Browsing history stays. macOS does not provide a safe API that clears it without editing protected databases.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Open Privacy in Overview to review browsing history and cookies separately.")
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
             }
-            Section("Advanced") {
+            settingsGroup("Advanced") {
                 Toggle("Review before cleaning", isOn: binding(\.reviewBeforeCleaning))
                 Toggle("Dry run", isOn: binding(\.dryRun))
                 Text("Dry run changes nothing and reports what a clean would remove.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
                 HStack {
                     TextField("Folder to exclude", text: $exclusion)
                     Button("Add") {
@@ -63,8 +62,18 @@ struct SettingsView: View {
                 Text(settings.message).foregroundStyle(.orange)
             }
         }
-        .formStyle(.grouped)
+        }
+        .toggleStyle(.switch)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func settingsGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline).foregroundStyle(OpsTheme.mint)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(GlassCard())
     }
 
     private var loginText: String {
@@ -87,7 +96,6 @@ struct SettingsView: View {
 struct SettingsPanelView: View {
     @ObservedObject var model: MainViewModel
     @EnvironmentObject private var settings: SettingsViewModel
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 14) {
@@ -95,7 +103,7 @@ struct SettingsPanelView: View {
                 Text("[ SETTINGS ]").font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(OpsTheme.mint)
                 Spacer()
-                Button("Done") { model.showSettings = false; dismiss() }
+                Button("Home") { model.showSettings = false }
             }
             TabView(selection: $model.settingsTab) {
                 SettingsView().environmentObject(settings)
@@ -106,7 +114,7 @@ struct SettingsPanelView: View {
                     .tag(MainViewModel.SettingsTab.access)
             }
         }
-        .padding(20).frame(width: 700, height: 700)
-        .background(OpsTheme.background).foregroundStyle(OpsTheme.text)
+        .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ClenzyBackground()).foregroundStyle(OpsTheme.text)
     }
 }

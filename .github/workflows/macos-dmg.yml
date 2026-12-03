@@ -2,7 +2,7 @@ name: macOS DMG
 
 on:
   push:
-    branches: [mac]
+    branches: [mac, mac-develop]
     paths-ignore:
       - "macos/release/**"
   pull_request:

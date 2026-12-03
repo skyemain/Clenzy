@@ -72,6 +72,7 @@ struct ScanContext: Sendable {
     }
 
     static func isExcluded(_ path: String, exclusions: [String]) -> Bool {
+        guard !exclusions.isEmpty else { return false }
         let standard = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
         return exclusions.contains { exclusion in
             let root = URL(fileURLWithPath: exclusion).standardizedFileURL.resolvingSymlinksInPath().path
@@ -107,6 +108,7 @@ struct CleanRequest: Sendable {
     var allowBrowserQuit: Bool
     /// Manual Clean includes permanent Trash deletion; login cleaning never sets this.
     var emptyTrashConfirmed: Bool
+    var includeThumbnails = true
 }
 
 struct EnabledCategories: Codable, Equatable, Sendable {

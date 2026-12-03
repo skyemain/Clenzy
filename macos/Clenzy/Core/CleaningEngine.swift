@@ -98,7 +98,7 @@ actor CleaningEngine {
             modules.append(SystemCleaners.diagnosticReports(context))
             modules.append(SystemCleaners.rotatedLogs(context))
         }
-        modules.append(SystemCleaners.thumbnails())
+        if request.includeThumbnails { modules.append(SystemCleaners.thumbnails()) }
         if categories.safari {
             modules.append(await safariEstimate(context, allowQuit: request.allowBrowserQuit && request.mode == .manual))
         }

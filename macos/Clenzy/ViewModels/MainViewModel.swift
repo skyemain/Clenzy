@@ -121,9 +121,10 @@ final class MainViewModel: ObservableObject {
         if row.needsAttention {
             openAccessGuide()
         } else {
-            Task { await preview() }
+            Task { await preview(browsersOnly: row.id == "browser") }
         }
     }
+    private(set) var reviewingBrowsers = false
     private var pendingBrowserQuit = false
     private var pendingReview = false
 
@@ -154,6 +155,10 @@ final class MainViewModel: ObservableObject {
         self.closeApp = closeApp
         self.loginLaunchDetector = loginLaunchDetector
         refreshLastCleaned()
+    }
+
+    func isBackgroundLaunch(arguments: [String]) -> Bool {
+        arguments.contains("--login-clean") || loginLaunchDetector()
     }
 
     func onAppear(arguments: [String]) {
@@ -279,10 +284,16 @@ final class MainViewModel: ObservableObject {
         health = snapshot
     }
 
-    func preview() async {
+    func overviewCleanupBytes() async throws -> Int64 {
         let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false)
+        return try await engine.scan(request).reduce(0) { $0 + $1.byteCount }
+    }
+
+    func preview(browsersOnly: Bool = false) async {
+        let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false, browsersOnly: browsersOnly)
         do {
             estimates = try await engine.scan(request)
+            reviewingBrowsers = browsersOnly
             showDetails = true
         } catch CleanEngineError.alreadyRunning {
             errorMessage = "A clean is already running."
@@ -330,13 +341,13 @@ final class MainViewModel: ObservableObject {
         statusText = "Cleaning"
         let allowQuit = mode == .manual && pendingBrowserQuit
         pendingBrowserQuit = false
-        let request = makeRequest(mode: mode, emptyTrashConfirmed: mode == .manual, allowBrowserQuit: allowQuit)
+        let request = makeRequest(mode: mode, emptyTrashConfirmed: mode == .manual, allowBrowserQuit: allowQuit, browsersOnly: fromReview && reviewingBrowsers)
         do {
             let outcome = try await engine.clean(request)
             result = outcome
             try? history.append(outcome.record)
             AppLog.finished(outcome.record)
-            apply(outcome)
+            apply(outcome, browsersOnly: fromReview && reviewingBrowsers)
             phase = .completed
             statusText = outcome.completionTitle
             recoveredText = (outcome.record.dryRun ? "Would recover: " : "Recovered space: ") + ByteFormat.string(from: outcome.record.deletedBytes)
@@ -351,7 +362,7 @@ final class MainViewModel: ObservableObject {
     }
 
     private func browsersNeedQuitPrompt() async -> Bool {
-        let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false)
+        let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false, browsersOnly: true)
         let running = (try? await engine.scan(request)) ?? []
         let busy = running.contains { estimate in
             if case .skipped(let reason) = estimate.status, reason.contains("running") { return true }
@@ -363,21 +374,26 @@ final class MainViewModel: ObservableObject {
         return busy
     }
 
-    private func makeRequest(mode: CleanMode, emptyTrashConfirmed: Bool, allowBrowserQuit: Bool) -> CleanRequest {
+    private func makeRequest(mode: CleanMode, emptyTrashConfirmed: Bool, allowBrowserQuit: Bool, browsersOnly: Bool = false) -> CleanRequest {
         let preferences = settings.preferences
         var categories = mode == .login ? preferences.categories.forLogin() : preferences.categories
         categories.emptyTrash = mode == .manual
+        if browsersOnly {
+            categories = EnabledCategories(temporaryFiles: false, userCaches: false, diagnosticReports: false,
+                chrome: categories.chrome, safari: categories.safari, loginItemDiagnostics: false, showMemory: false, showDisk: false)
+        }
         return CleanRequest(
             mode: mode,
             dryRun: preferences.dryRun,
             categories: categories,
             exclusions: preferences.excludedPaths,
             allowBrowserQuit: allowBrowserQuit,
-            emptyTrashConfirmed: emptyTrashConfirmed
+            emptyTrashConfirmed: emptyTrashConfirmed,
+            includeThumbnails: !browsersOnly
         )
     }
 
-    private func apply(_ outcome: CleanRunResult) {
+    private func apply(_ outcome: CleanRunResult, browsersOnly: Bool) {
         func detail(_ ids: [String], idle: String) -> String {
             let matched = outcome.modules.filter { ids.contains($0.estimate.id) || ids.contains("user-cache") && $0.estimate.id.hasPrefix("user-cache-") }
             guard !matched.isEmpty else { return idle }
@@ -398,11 +414,12 @@ final class MainViewModel: ObservableObject {
                 return false
             }
         }
+        let previousJunk = rows.first { $0.id == "junk" }
         rows = [
             HomeRow(id: "junk", title: "SYSTEM JUNK", detail: detail(["temp", "user-cache", "loose-cache", "diagnostics", "rotated-logs", "trash"], idle: "Ready"), needsAttention: needsAccess(["temp", "user-cache", "loose-cache", "diagnostics", "rotated-logs", "trash"])),
-            HomeRow(id: "safari", title: "SAFARI", detail: detail(["safari"], idle: "Ready"), needsAttention: needsAccess(["safari"])),
-            HomeRow(id: "chrome", title: "CHROME", detail: detail(["chrome"], idle: "Ready"), needsAttention: needsAccess(["chrome"]))
+            HomeRow(id: "browser", title: "BROWSER", detail: detail(["safari", "chrome"], idle: "Safari and Chrome"), needsAttention: needsAccess(["safari", "chrome"]))
         ]
+        if browsersOnly, let previousJunk { rows[0] = previousJunk }
     }
 
     private func refreshLastCleaned() {
@@ -420,8 +437,7 @@ final class MainViewModel: ObservableObject {
 
     private static let placeholderRows = [
         HomeRow(id: "junk", title: "SYSTEM JUNK", detail: "Ready"),
-        HomeRow(id: "safari", title: "SAFARI", detail: "Ready"),
-        HomeRow(id: "chrome", title: "CHROME", detail: "Ready")
+        HomeRow(id: "browser", title: "BROWSER", detail: "Safari and Chrome")
     ]
 }
 

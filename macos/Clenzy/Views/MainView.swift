@@ -4,17 +4,39 @@ import SwiftUI
 struct MainView: View {
     @ObservedObject var model: MainViewModel
     @EnvironmentObject private var settings: SettingsViewModel
+    @AppStorage("didFinishAccessIntroduction") private var didFinishAccessIntroduction = false
+    @State private var showIntroduction = false
+    @State private var showOverview = false
 
     var body: some View {
         ZStack {
-            OpsTheme.background.ignoresSafeArea()
-            VisualEffectBackground().ignoresSafeArea().opacity(0.55)
-            RadialGradient(colors: [OpsTheme.mint.opacity(0.16), .clear], center: .leading, startRadius: 20, endRadius: 520)
-                .ignoresSafeArea()
-            content
+            ClenzyBackground()
+            if showIntroduction {
+                AccessGuideView(model: model, finishIntroduction: {
+                    didFinishAccessIntroduction = true
+                    showIntroduction = false
+                })
+            } else if model.showSettings {
+                SettingsPanelView(model: model).environmentObject(settings)
+            } else if model.showDetails {
+                ScanDetailsView(model: model)
+            } else if model.showMemoryApps {
+                MemoryAppsView(model: model)
+            } else if showOverview {
+                MacOverview(model: model, close: { showOverview = false })
+            } else {
+                content
+            }
         }
         .foregroundStyle(OpsTheme.text)
-        .onAppear { model.onAppear(arguments: CommandLine.arguments) }
+        .tint(OpsTheme.mint)
+        .onAppear {
+            let arguments = CommandLine.arguments
+            if !didFinishAccessIntroduction && !model.isBackgroundLaunch(arguments: arguments) {
+                showIntroduction = true
+            }
+            model.onAppear(arguments: arguments)
+        }
         .task {
             while !Task.isCancelled {
                 await model.refreshMemory()
@@ -23,25 +45,16 @@ struct MainView: View {
             }
         }
         .onTapGesture { model.holdOpen() }
-        .alert("Quit the browser?", isPresented: browserPresented) {
-            Button("Quit and clean") { model.answerBrowserQuit(true) }
-            Button("Skip the browser", role: .cancel) { model.answerBrowserQuit(false) }
-        } message: {
-            Text(model.browserPrompt ?? "")
+        .safeAreaInset(edge: .bottom) {
+            if let prompt = model.browserPrompt {
+                HStack {
+                    Text(prompt)
+                    Spacer()
+                    Button("Skip browser") { model.answerBrowserQuit(false) }
+                    Button("Quit and clean") { model.answerBrowserQuit(true) }
+                }.modifier(GlassCard()).background(OpsTheme.background)
+            }
         }
-        .sheet(isPresented: $model.showDetails) {
-            ScanDetailsView(model: model).background(QuitFriendlyWindow())
-        }
-        .sheet(isPresented: $model.showSettings) {
-            SettingsPanelView(model: model).environmentObject(settings).background(QuitFriendlyWindow())
-        }
-        .sheet(isPresented: $model.showMemoryApps) {
-            MemoryAppsView(model: model).background(QuitFriendlyWindow())
-        }
-    }
-
-    private var browserPresented: Binding<Bool> {
-        Binding(get: { model.browserPrompt != nil }, set: { if !$0 { model.answerBrowserQuit(false) } })
     }
 
     private var content: some View {
@@ -126,6 +139,9 @@ struct MainView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(OpsTheme.secondary)
             Spacer()
+            Button("Overview") { showOverview = true }
+                .buttonStyle(.bordered)
+                .tint(OpsTheme.mint)
             Button {
                 model.openSettings()
             } label: {
@@ -143,18 +159,10 @@ struct MainView: View {
 
     private var leftColumn: some View {
         VStack(spacing: 16) {
-            Text("Keep your Mac clean and running smoothly.")
-                .font(.system(size: 13))
-                .foregroundStyle(OpsTheme.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 280)
             RadarButton(title: model.phase == .working ? "WAIT" : "CLEAN", spinning: model.phase == .working) {
                 model.cleanNow()
             }
             .disabled(model.phase == .working || model.phase == .countingDown || model.freeingMemory)
-            Text("Includes Trash · permanently deletes eligible files")
-                .font(.system(size: 10)).foregroundStyle(OpsTheme.secondary)
-                .multilineTextAlignment(.center)
             if !model.countdownText.isEmpty {
                 VStack(spacing: 8) {
                     Text(model.countdownText)
@@ -177,10 +185,6 @@ struct MainView: View {
 
     private var rightColumn: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("[ TARGETS ]")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(OpsTheme.mint)
             ForEach(model.rows) { row in
                 VStack(alignment: .leading, spacing: 8) {
                     Button { model.selectTarget(row) } label: {

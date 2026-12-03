@@ -2,46 +2,51 @@ import SwiftUI
 
 struct ScanDetailsView: View {
     @ObservedObject var model: MainViewModel
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("[ PREVIEW ]")
+            Text(model.reviewingBrowsers ? "Browser cleanup" : "[ PREVIEW ]")
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundStyle(OpsTheme.mint)
             Text("Estimated recoverable space. Cleaning re-checks every file before it is removed.")
                 .foregroundStyle(OpsTheme.secondary)
                 .font(.system(size: 12))
-            List(model.estimates) { estimate in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(estimate.title)
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        Spacer()
-                        Text(status(estimate))
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(OpsTheme.secondary)
+            if model.reviewingBrowsers && model.estimates.isEmpty { Text("Enable Safari or Chrome cleanup in Settings to include its cache.") }
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(model.estimates) { estimate in
+                        HStack(spacing: 14) {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(OpsTheme.mint)
+                                .frame(width: 32, height: 32)
+                                .background(OpsTheme.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(estimate.title).font(.system(size: 13, weight: .semibold))
+                                Text(status(estimate)).font(.caption).foregroundStyle(OpsTheme.secondary)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(ByteFormat.string(from: estimate.byteCount)).foregroundStyle(OpsTheme.mint)
+                                Text("\(estimate.fileCount) files").font(.caption).foregroundStyle(OpsTheme.secondary)
+                            }.monospacedDigit()
+                        }.modifier(GlassCard())
                     }
-                    Text("\(estimate.fileCount) files · \(ByteFormat.string(from: estimate.byteCount))")
-                        .font(.system(size: 12))
-                        .foregroundStyle(OpsTheme.secondary)
                 }
-                .padding(.vertical, 4)
             }
-            .scrollContentBackground(.hidden)
             HStack {
-                Button("Close") { dismiss() }
+                Button("Home") { model.showDetails = false }
                 Spacer()
                 Button("Clean") {
-                    dismiss()
+                    model.showDetails = false
                     model.cleanFromReview()
                 }
+                .disabled(model.reviewingBrowsers && model.estimates.isEmpty)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(24)
-        .frame(minWidth: 560, minHeight: 420)
-        .background(OpsTheme.background)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ClenzyBackground())
         .foregroundStyle(OpsTheme.text)
     }
 

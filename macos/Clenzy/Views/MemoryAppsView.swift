@@ -3,7 +3,6 @@ import SwiftUI
 
 struct MemoryAppsView: View {
     @ObservedObject var model: MainViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var pending: AppMemoryUsage?
 
     var body: some View {
@@ -37,21 +36,20 @@ struct MemoryAppsView: View {
                     NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
                 }
                 Spacer()
-                Button("Done") { dismiss() }
+                Button("Home") { model.showMemoryApps = false }
             }
         }
-        .padding(24).frame(width: 610)
-        .background(OpsTheme.background).foregroundStyle(OpsTheme.text)
-        .alert("Quit \(pending?.name ?? "this app")?", isPresented: Binding(
-            get: { pending != nil }, set: { if !$0 { pending = nil } }
-        )) {
-            Button("Quit app") {
-                if let app = pending { model.quitMemoryApp(app) }
-                pending = nil
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(ClenzyBackground()).foregroundStyle(OpsTheme.text)
+        .safeAreaInset(edge: .bottom) {
+            if let app = pending {
+                HStack {
+                    Text("Ask " + app.name + " to quit? Save your work first.")
+                    Spacer()
+                    Button("Cancel") { pending = nil }
+                    Button("Quit app") { model.quitMemoryApp(app); pending = nil }
+                }.modifier(GlassCard())
             }
-            Button("Cancel", role: .cancel) { pending = nil }
-        } message: {
-            Text("Save your work first. Clenzy will ask this app to quit normally. It will never force it to close.")
         }
     }
 }

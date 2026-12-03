@@ -36,6 +36,7 @@ struct ClenzyApp: App {
             MainView(model: container.main)
                 .environmentObject(container.settings)
                 .frame(minWidth: 920, minHeight: 640)
+                .background(WindowProportions())
                 .preferredColorScheme(colorScheme)
         }
         .windowStyle(.hiddenTitleBar)
@@ -70,4 +71,15 @@ struct ClenzyApp: App {
         case .light: return .light
         }
     }
+}
+
+private struct WindowProportions: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.contentAspectRatio = NSSize(width: 1040, height: 800)
+        }
+    }
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ nsView: Anchor, context: Context) {}
 }

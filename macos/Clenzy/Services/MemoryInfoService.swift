@@ -8,6 +8,9 @@ struct MemorySnapshot: Equatable, Sendable {
     var swapUsedBytes: UInt64?
     var explanation: String
 
+    var wiredBytes: UInt64? = nil
+    var compressedBytes: UInt64? = nil
+
     var usageFraction: Double {
         totalBytes > 0 ? min(1, Double(usedBytes) / Double(totalBytes)) : 0
     }
@@ -19,6 +22,8 @@ enum MemoryInfoService {
     static func snapshot() -> MemorySnapshot {
         let total = ProcessInfo.processInfo.physicalMemory
         var used: UInt64 = 0
+        var wired: UInt64?
+        var compressed: UInt64?
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
         let result = withUnsafeMutablePointer(to: &stats) { pointer -> kern_return_t in
@@ -30,6 +35,8 @@ enum MemoryInfoService {
             var pageSize: vm_size_t = 0
             host_page_size(mach_host_self(), &pageSize)
             let page = UInt64(pageSize)
+            wired = UInt64(stats.wire_count) * page
+            compressed = UInt64(stats.compressor_page_count) * page
             // Exclude reclaimable file-backed and purgeable pages; include compressed memory.
             let resident = Int64(stats.active_count) + Int64(stats.inactive_count) + Int64(stats.wire_count) + Int64(stats.compressor_page_count)
             let reclaimable = Int64(stats.external_page_count) + Int64(stats.purgeable_count)
@@ -40,7 +47,7 @@ enum MemoryInfoService {
             usedBytes: used,
             pressure: pressureLabel(),
             swapUsedBytes: swapUsed(),
-            explanation: explanation
+            explanation: explanation, wiredBytes: wired, compressedBytes: compressed
         )
     }
 

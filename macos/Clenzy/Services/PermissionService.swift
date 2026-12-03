@@ -76,7 +76,8 @@ enum PermissionService {
             ("Diagnostic reports", locations.url("Library/Logs/DiagnosticReports"))]
             + ProtectedPaths.systemCacheRelativeRoots.map { ("System cache", locations.url($0)) }
             + ProtectedPaths.safariCacheRelativeRoots.map { ("Safari / WebKit cache", locations.url($0)) }
-        return roots
+        let scanFolders = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Library/Application Support", "Library/Safari", "Library/CloudStorage", "Library/Mobile Documents/com~apple~CloudDocs"]
+        return roots + scanFolders.map { ($0.components(separatedBy: "/").last == "com~apple~CloudDocs" ? "iCloud Drive" : URL(fileURLWithPath: $0).lastPathComponent, locations.url($0)) }
     }
 
     static func checks(locations: Locations) -> [Check] {

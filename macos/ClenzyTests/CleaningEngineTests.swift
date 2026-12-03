@@ -185,6 +185,26 @@ final class PermissionAndHistoryTests: XCTestCase {
 
 final class MainInteractionTests: XCTestCase {
     @MainActor
+    func testBrowserRowReviewsBothBrowsersAndLeavesTrashAlone() async throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        let trash = try fixture.write(relative: ".Trash/keep.txt")
+        let model = MainViewModel(settings: SettingsViewModel(store: MemoryPreferenceStore(), loginItems: FakeLoginItems()),
+            engine: CleaningEngine(locations: fixture.locations), history: HistoryStore(fileURL: fixture.root.appendingPathComponent("history.json")), closeApp: {})
+        XCTAssertEqual(model.rows.map(\.id), ["junk", "browser"])
+        await model.preview(browsersOnly: true)
+        XCTAssertEqual(Set(model.estimates.map(\.id)), ["safari", "chrome"])
+        model.cleanFromReview()
+        for _ in 0..<100 where model.phase != .completed {
+            if model.browserPrompt != nil { model.answerBrowserQuit(false) }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(model.phase, .completed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trash.path))
+        XCTAssertEqual(Set(model.result?.modules.map { $0.estimate.id } ?? []), ["safari", "chrome"])
+    }
+
+    @MainActor
     func testSettingsAndAccessGuideOpenTheSamePanelOnDifferentTabs() throws {
         let fixture = try Fixture()
         defer { fixture.destroy() }
