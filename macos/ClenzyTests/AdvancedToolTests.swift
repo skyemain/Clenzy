@@ -41,6 +41,15 @@ final class AdvancedToolTests: XCTestCase {
         XCTAssertNil(AdwareReview.family("com.example.notgenieo"))
     }
 
+    func testSimilarPhotoBulkReviewKeepsLargestAndIgnoresSingletons() {
+        let small = StorageFinding(url: URL(fileURLWithPath: "/small.jpg"), bytes: 10, group: "A")
+        let large = StorageFinding(url: URL(fileURLWithPath: "/large.jpg"), bytes: 30, group: "A")
+        let lone = StorageFinding(url: URL(fileURLWithPath: "/lone.jpg"), bytes: 40, group: "B")
+        let groups = PhotoSimilarity.reviewGroups([small, lone, large])
+        XCTAssertEqual(groups.map { $0.map(\.id) }, [[large.id, small.id]])
+        XCTAssertEqual(groups.flatMap { $0.dropFirst().map(\.id) }, [small.id])
+    }
+
     func testPhotosRequireNearMatchToGroupRepresentative() {
         XCTAssertEqual(PhotoSimilarity.clusters([0, 7, 15, UInt64.max]), [[0, 1]])
     }

@@ -3,6 +3,23 @@ import ImageIO
 import CoreGraphics
 
 enum PhotoSimilarity {
+    static func reviewGroups(_ findings: [StorageFinding]) -> [[StorageFinding]] {
+        var order: [String] = []
+        var groups: [String: [StorageFinding]] = [:]
+        for finding in findings {
+            guard let group = finding.group else { continue }
+            if groups[group] == nil { order.append(group) }
+            groups[group, default: []].append(finding)
+        }
+        return order.compactMap { key in
+            guard let group = groups[key], group.count > 1 else { return nil }
+            return group.sorted { first, second in
+                if first.bytes != second.bytes { return first.bytes > second.bytes }
+                return first.id < second.id
+            }
+        }
+    }
+
     static func fingerprint(_ url: URL) -> UInt64? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [

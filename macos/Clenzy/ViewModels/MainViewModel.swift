@@ -257,15 +257,22 @@ final class MainViewModel: ObservableObject {
         health = snapshot
     }
 
-    func overviewCleanupBytes() async throws -> Int64 {
+    func overviewCleanup() async throws -> (bytes: Int64, blocked: Int) {
         let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false)
-        return try await engine.scan(request).reduce(0) { $0 + $1.byteCount }
+        let estimates = try await engine.scan(request)
+        let bytes = estimates.filter { $0.status == .ready }.reduce(Int64(0)) { $0 + $1.byteCount }
+        let blocked = estimates.filter {
+            if case .unavailable = $0.status { return true }
+            if case .skipped = $0.status { return true }
+            return false
+        }.count
+        return (bytes, blocked)
     }
 
     func preview(browsersOnly: Bool = false) async {
         let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false, browsersOnly: browsersOnly)
         do {
-            estimates = try await engine.scan(request)
+            estimates = try await engine.scan(request, includeCacheInventory: !browsersOnly)
             reviewingBrowsers = browsersOnly
             showDetails = true
         } catch CleanEngineError.alreadyRunning {

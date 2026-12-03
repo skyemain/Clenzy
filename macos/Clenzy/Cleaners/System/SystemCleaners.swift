@@ -16,11 +16,35 @@ enum SystemCleaners {
         )
     }
 
+    private static func serviceCacheCutoff(_ relative: String, context: ScanContext) -> Date? {
+        if context.mode == .manual && relative == "Library/Caches/com.apple.helpd" { return nil }
+        return context.now.addingTimeInterval(-looseCacheAge)
+    }
+
+    static func additionalCacheInventory(_ context: ScanContext) -> [ModuleEstimate] {
+        let root = context.locations.url("Library/Caches")
+        let folders = ["CloudKit", "Homebrew", "com.apple.intelligenceflow.intelligenceflowd",
+                       "Google", "com.apple.VisualIntelligenceCore", "Codex",
+                       "com.apple.AppleMediaServices", "com.apple.amsengagementd"]
+        return folders.compactMap { name -> ModuleEstimate? in
+            let folder = root.appendingPathComponent(name)
+            guard !context.isExcluded(folder.path),
+                  ProtectedPaths.standardized(folder) == ProtectedPaths.standardized(root) + "/" + name else { return nil }
+            let item = estimate(id: "cache-inventory-" + name, title: name, root: folder,
+                                context: context, minimumAge: nil)
+            guard item.status == .ready else { return item }
+            guard item.fileCount > 0 else { return nil }
+            return ModuleEstimate(id: item.id, title: item.title,
+                status: .unsupported("Measured for review. This cache is outside Quick Clean’s approved cleanup locations."),
+                fileCount: item.fileCount, byteCount: item.byteCount, samplePaths: item.samplePaths)
+        }
+    }
+
     static func userCacheEstimates(_ context: ScanContext) -> [ModuleEstimate] {
         ProtectedPaths.systemCacheRelativeRoots.enumerated().map { index, relative in
             estimate(id: "user-cache-\(index)", title: "Cache: \(URL(fileURLWithPath: relative).lastPathComponent)",
                 root: context.locations.url(relative), context: context,
-                minimumAge: context.now.addingTimeInterval(-looseCacheAge))
+                minimumAge: serviceCacheCutoff(relative, context: context))
         }
     }
 
@@ -29,15 +53,16 @@ enum SystemCleaners {
               ProtectedPaths.systemCacheRelativeRoots.indices.contains(index) else {
             return ModuleCleanup(deletedCount: 0, deletedBytes: 0, skippedCount: 0, errors: [], status: .unsupported("Unknown cache"))
         }
-        return clean(idRoot: context.locations.url(ProtectedPaths.systemCacheRelativeRoots[index]),
-            context: context, minimumAge: context.now.addingTimeInterval(-looseCacheAge),
+        let relative = ProtectedPaths.systemCacheRelativeRoots[index]
+        return clean(idRoot: context.locations.url(relative),
+            context: context, minimumAge: serviceCacheCutoff(relative, context: context),
             allowXcode: false, allowTrash: false, cancel: cancel)
     }
 
     static func userCaches(_ context: ScanContext) -> ModuleEstimate {
         let estimates = ProtectedPaths.systemCacheRelativeRoots.map { relative in
             estimate(id: "user-cache", title: "Supported user caches", root: context.locations.url(relative),
-                     context: context, minimumAge: context.now.addingTimeInterval(-looseCacheAge))
+                     context: context, minimumAge: serviceCacheCutoff(relative, context: context))
         }
         return ModuleEstimate(id: "user-cache", title: "Supported user caches",
             status: estimates.first(where: { $0.status != .ready })?.status ?? .ready,
@@ -158,7 +183,7 @@ enum SystemCleaners {
         for relative in ProtectedPaths.systemCacheRelativeRoots {
             if cancel() { total.errors.append("Cancelled."); break }
             let result = clean(idRoot: context.locations.url(relative), context: context,
-                minimumAge: context.now.addingTimeInterval(-looseCacheAge), allowXcode: false, allowTrash: false, cancel: cancel)
+                minimumAge: serviceCacheCutoff(relative, context: context), allowXcode: false, allowTrash: false, cancel: cancel)
             total.deletedCount += result.deletedCount
             total.deletedBytes += result.deletedBytes
             total.skippedCount += result.skippedCount

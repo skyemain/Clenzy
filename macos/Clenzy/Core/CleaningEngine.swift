@@ -23,10 +23,12 @@ actor CleaningEngine {
         self.applications = applications
     }
 
-    func scan(_ request: CleanRequest) async throws -> [ModuleEstimate] {
+    func scan(_ request: CleanRequest, includeCacheInventory: Bool = false) async throws -> [ModuleEstimate] {
         try begin()
         defer { running = false }
-        return await estimates(for: request)
+        let found = await estimates(for: request)
+        guard includeCacheInventory else { return found }
+        return found + SystemCleaners.additionalCacheInventory(context(request))
     }
 
     func clean(_ request: CleanRequest) async throws -> CleanRunResult {

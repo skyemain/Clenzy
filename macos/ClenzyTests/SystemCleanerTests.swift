@@ -74,6 +74,26 @@ final class SystemCleanerTests: XCTestCase {
         }
     }
 
+    func testManualHelpCacheCleanupLeavesInventoriedAppCachesAlone() async throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        let help = try fixture.write(relative: "Library/Caches/com.apple.helpd/fresh", bytes: 40, age: -60)
+        let cloud = try fixture.write(relative: "Library/Caches/CloudKit/data", bytes: 60, age: -60)
+        let engine = CleaningEngine(locations: fixture.locations)
+        let request = CleanRequest(mode: .manual, dryRun: false, categories: EnabledCategories(),
+                                   exclusions: [], allowBrowserQuit: false, emptyTrashConfirmed: false)
+        let preview = try await engine.scan(request, includeCacheInventory: true)
+        XCTAssertEqual(preview.first(where: { $0.title == "Cache: com.apple.helpd" })?.byteCount, 40)
+        XCTAssertEqual(preview.first(where: { $0.id == "cache-inventory-CloudKit" })?.byteCount, 60)
+        var loginRequest = request
+        loginRequest.mode = .login
+        let login = try await engine.scan(loginRequest)
+        XCTAssertEqual(login.first(where: { $0.title == "Cache: com.apple.helpd" })?.byteCount, 0)
+        _ = try await engine.clean(request)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: help.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cloud.path))
+    }
+
     func testThumbnailsStayUnsupported() {
         let estimate = SystemCleaners.thumbnails()
         guard case .unsupported = estimate.status else {

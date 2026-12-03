@@ -212,9 +212,10 @@ struct StorageFinding: Identifiable {
             return (items.sorted { $0.bytes > $1.bytes }, "Loose photos and videos in personal folders, including small files and unique images.")
         }
         if name == "Similar photos" {
+            let photoExclusions = exclusions + [home.appendingPathComponent("Movies/CapCut/User Data/Cache").path]
             var hashes: [UInt64] = []
             for root in roots {
-                let result = DirectoryWalker.files(root: root, minimumAge: nil, exclusions: exclusions, fileManager: fm, skipPackages: true)
+                let result = DirectoryWalker.files(root: root, minimumAge: nil, exclusions: photoExclusions, fileManager: fm, skipPackages: true)
                 for url in result.urls where ["jpg","jpeg","png","tiff","tif","heic","webp"].contains(url.pathExtension.lowercased()) {
                     guard let hash = autoreleasepool(invoking: { PhotoSimilarity.fingerprint(url) }),
                           let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }

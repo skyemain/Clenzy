@@ -21,8 +21,9 @@ struct MacOverview: View {
     @State private var checked = UserDefaults.standard.dictionary(forKey: "overview.checked") as? [String:Date] ?? [:]
     @State private var checkingUpdates = false
     @State private var bars = UserDefaults.standard.dictionary(forKey: "overview.bars") as? [String: [Double]] ?? [:]
-    @State private var readyBytes = (UserDefaults.standard.object(forKey: "overview.cleanupBytes") as? NSNumber)?.int64Value
-    @State private var measuredAt = UserDefaults.standard.object(forKey: "overview.cleanupDate") as? Date
+    @State private var readyBytes = (UserDefaults.standard.object(forKey: "overview.cleanupReadyBytes") as? NSNumber)?.int64Value
+    @State private var measuredAt = UserDefaults.standard.object(forKey: "overview.cleanupReadyDate") as? Date
+    @State private var blockedCleanup = UserDefaults.standard.integer(forKey: "overview.cleanupBlocked")
     @State private var reviewing = false
     @State private var orderByLastUse = false
     @State private var mapFolder: URL?
@@ -62,20 +63,21 @@ struct MacOverview: View {
     ]
 
     private let storage = [
-        ("Cleanup", "sparkles", "Review eligible cleanup"),
         ("System data", "externaldrive", "Understand Library storage"),
         ("Storage map", "folder", "Explore folders by size")
     ]
-    private var tools: [(String, String, String)] { Array(storage.dropFirst()) + declutter + utilities }
+    private var tools: [(String, String, String)] { storage + declutter + utilities }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(showAdvanced ? "Advanced tools" : "Your Mac overview")
+                    Text(selectedTool == "Similar photos" ? "Similar photos" : showAdvanced ? "Advanced tools" : "Your Mac overview")
                         .font(.system(size: 27, weight: .semibold, design: .rounded))
-                    Text(showAdvanced ? "Storage, maintenance and protection tools." : "Storage, cleanup and system activity.")
-                        .foregroundStyle(OpsTheme.secondary)
+                    if selectedTool != "Similar photos" {
+                        Text(showAdvanced ? "Storage, maintenance and protection tools." : "Storage, cleanup and system activity.")
+                            .foregroundStyle(OpsTheme.secondary)
+                    }
                 }
                 Spacer()
                 if showAdvanced {
@@ -99,6 +101,9 @@ struct MacOverview: View {
                         Spacer()
                         if !MacUtilities.names.contains(selectedTool) { Button(scanning ? "Scanning…" : "Scan again") { scan(selectedTool) }.disabled(scanning) }
                     }
+                    if selectedTool == "Similar photos" {
+                        similarPhotoSummary
+                    } else {
                     HStack(spacing: 14) {
                         Image(systemName: tools.first(where: { $0.0 == selectedTool })?.1 ?? "folder")
                             .font(.title2).foregroundStyle(toolColor(selectedTool))
@@ -113,6 +118,7 @@ struct MacOverview: View {
                             Text("\(findings.count) items").font(.caption.monospaced()).foregroundStyle(OpsTheme.mint)
                         }
                     }.modifier(GlassCard())
+                    }
                     if selectedTool == "Privacy" { PrivacyControls(exclusions: settings.preferences.excludedPaths) { scan("Privacy") } }
                     if selectedTool == "Security" {
                         ForEach(securityResults, id: \.0) { result in
@@ -137,11 +143,14 @@ struct MacOverview: View {
                             }.clipShape(Capsule())
                         }.frame(height: 14)
                     }
+                    if selectedTool == "Similar photos" {
+                        similarPhotoResults
+                    } else {
                     ScrollView {
                         LazyVStack(spacing: 10) {
                             ForEach(orderedFindings) { finding in
                                 HStack(spacing: 14) {
-                                    if ["Large files", "Duplicates", "Similar photos", "App uninstaller", "Privacy"].contains(selectedTool) {
+                                    if ["Large files", "Duplicates", "App uninstaller", "Privacy"].contains(selectedTool) {
                                         Toggle("Select \(finding.url.lastPathComponent)", isOn: Binding(
                                             get: { selectedFiles.contains(finding.id) },
                                             set: { selected in
@@ -149,12 +158,8 @@ struct MacOverview: View {
                                             }
                                         )).labelsHidden().toggleStyle(.checkbox)
                                     }
-                                    if selectedTool == "Similar photos" {
-                                        PhotoThumbnail(url: finding.url)
-                                    } else {
-                                        Image(nsImage: NSWorkspace.shared.icon(forFile: finding.url.path))
-                                            .resizable().frame(width: 30, height: 30)
-                                    }
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: finding.url.path))
+                                        .resizable().frame(width: 30, height: 30)
                                     VStack(alignment: .leading, spacing: 4) {
                                         if let group = finding.group { Text(group).font(.caption2.monospaced()).foregroundStyle(OpsTheme.mint) }
                                         Text(finding.url.lastPathComponent).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -177,9 +182,10 @@ struct MacOverview: View {
                             }
                         }.padding(.vertical, 2)
                     }
+                    }
                     if ["Large files", "Duplicates", "Similar photos", "App uninstaller", "Privacy"].contains(selectedTool) {
                         HStack {
-                            Text(trashMessage.isEmpty ? "\(selectedFiles.count) selected" : trashMessage)
+                            Text(trashMessage.isEmpty ? selectionSummary : trashMessage)
                                 .font(.caption).foregroundStyle(OpsTheme.secondary)
                             Spacer()
                             if !lastMoves.isEmpty {
@@ -251,22 +257,22 @@ struct MacOverview: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("QUICK CLEAN").font(.caption.bold()).foregroundStyle(OpsTheme.mint)
-                                Text(readyBytes.map { ByteFormat.string(from: $0) + " ready to free" } ?? "Measure available cleanup").font(.title2.bold())
+                                Text(readyBytes.map { $0 == 0 && blockedCleanup > 0 ? "Cleanup scan limited" : ByteFormat.string(from: $0) + " ready to free" } ?? "Measure available cleanup").font(.title2.bold())
                                 if let measuredAt { Text("Cleanup measured " + measuredAt.formatted()).font(.caption).foregroundStyle(OpsTheme.secondary) }
+                                if blockedCleanup > 0 {
+                                    Text("\(blockedCleanup) cleanup groups skipped or unavailable. Open View details on Home.")
+                                        .font(.caption).foregroundStyle(OpsTheme.secondary)
+                                }
                                 Button(reviewing ? "Measuring Mac…" : "Scan Mac overview") { reviewMac() }.disabled(reviewing)
                                 Text("Overview scans include Apple, vendor and Homebrew update checks.").font(.caption2).foregroundStyle(OpsTheme.secondary)
-                                Button("Review cleanup") {
-                                    close()
-                                    Task { await model.preview() }
-                                }
                             }
                             Spacer()
                             if let disk = model.health.disk {
                                 VStack(alignment: .trailing, spacing: 8) {
                                     Text(disk.volumeName).font(.caption.bold()).foregroundStyle(OpsTheme.secondary)
-                                    Text(ByteFormat.string(from: disk.availableBytes) + " available").font(.title3.bold())
-                                    Text("of " + ByteFormat.string(from: disk.totalBytes)).font(.caption).foregroundStyle(OpsTheme.secondary)
-                                    Text(ByteFormat.string(from: disk.usedBytes) + " used · " + (readyBytes.map { ByteFormat.string(from: $0) } ?? "Unmeasured") + " reclaimable").font(.caption)
+                                    Text(ByteCountFormatter.string(fromByteCount: disk.availableBytes, countStyle: .decimal) + " available").font(.title3.bold())
+                                    Text("of " + ByteCountFormatter.string(fromByteCount: disk.totalBytes, countStyle: .decimal)).font(.caption).foregroundStyle(OpsTheme.secondary)
+                                    Text(ByteCountFormatter.string(fromByteCount: disk.usedBytes, countStyle: .decimal) + " used · " + (readyBytes.map { ByteFormat.string(from: $0) } ?? "Unmeasured") + " reclaimable").font(.caption)
                                     GeometryReader { bar in
                                         let total = Double(max(1, disk.totalBytes))
                                         let used = max(0, min(disk.totalBytes, disk.usedBytes))
@@ -334,10 +340,13 @@ struct MacOverview: View {
         reviewing = true
         let exclusions = settings.preferences.excludedPaths
         Task {
-            readyBytes = try? await model.overviewCleanupBytes()
+            let cleanup = try? await model.overviewCleanup()
+            readyBytes = cleanup?.bytes
+            blockedCleanup = cleanup?.blocked ?? 0
+            UserDefaults.standard.set(blockedCleanup, forKey: "overview.cleanupBlocked")
             measuredAt = readyBytes == nil ? nil : Date()
-            UserDefaults.standard.set(readyBytes, forKey: "overview.cleanupBytes")
-            UserDefaults.standard.set(measuredAt, forKey: "overview.cleanupDate")
+            UserDefaults.standard.set(readyBytes, forKey: "overview.cleanupReadyBytes")
+            UserDefaults.standard.set(measuredAt, forKey: "overview.cleanupReadyDate")
             let protection = await Task.detached(priority: .utility) {
                 [("/usr/bin/fdesetup", ["status"]), ("/usr/bin/csrutil", ["status"]), ("/usr/sbin/spctl", ["--status"]), ("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"])].map { CommandResult.run($0.0, $0.1) }
             }.value
@@ -365,14 +374,9 @@ struct MacOverview: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: min(4, items.count)), spacing: 12) {
                 ForEach(items, id: \.0) { item in
                     Button {
-                        if item.0 == "Cleanup" {
-                            close()
-                            Task { await model.preview() }
-                        } else {
-                            showAdvanced = true
-                            selectedTool = item.0
-                            scan(item.0)
-                        }
+                        showAdvanced = true
+                        selectedTool = item.0
+                        scan(item.0)
                     } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack(spacing: 8) {
@@ -410,8 +414,117 @@ struct MacOverview: View {
         }
     }
 
+    private var photoGroups: [[StorageFinding]] {
+        PhotoSimilarity.reviewGroups(findings)
+    }
+
+    private var selectionSummary: String {
+        let count = "\(selectedFiles.count) selected"
+        guard selectedTool == "Similar photos", !selectedFiles.isEmpty else { return count }
+        let bytes = findings.filter { selectedFiles.contains($0.id) }.reduce(Int64(0)) { $0 + $1.bytes }
+        return count + " · " + ByteFormat.string(from: bytes)
+    }
+
+    private var similarPhotoSummary: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(OpsTheme.lilac)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(scanning ? "Finding similar photos…" : photoGroups.isEmpty ? "No similar groups to review" : "\(photoGroups.count) groups to review")
+                    .font(.headline)
+                Text(photoGroups.isEmpty ? scanMessage : "Click photos to change the selection. Keep at least one per group.")
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
+            }
+            Spacer()
+            Button("Clear selection") {
+                selectedFiles.removeAll()
+                trashMessage = ""
+            }.disabled(selectedFiles.isEmpty)
+            Button("Select all extras") {
+                selectedFiles = Set(photoGroups.flatMap { $0.dropFirst().map(\.id) })
+                trashMessage = ""
+            }.buttonStyle(.borderedProminent).tint(OpsTheme.mintDeep)
+                .disabled(scanning || photoGroups.isEmpty)
+        }.modifier(GlassCard())
+    }
+
+    private var similarPhotoResults: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                ForEach(Array(photoGroups.enumerated()), id: \.offset) { _, group in
+                    photoGroup(group)
+                }
+            }.padding(.vertical, 2)
+        }
+    }
+
+    private func photoGroup(_ group: [StorageFinding]) -> some View {
+        let selected = group.filter { selectedFiles.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("\(group.count) similar photos").font(.headline)
+                Spacer()
+                if !selected.isEmpty {
+                    Text("\(selected.count) selected · " + ByteFormat.string(from: selected.reduce(Int64(0)) { $0 + $1.bytes }))
+                        .font(.caption).foregroundStyle(OpsTheme.lilac)
+                }
+            }
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(group) { photo in
+                        let isSelected = selectedFiles.contains(photo.id)
+                        let lastKept = !isSelected && selected.count == group.count - 1
+                        VStack(alignment: .leading, spacing: 5) {
+                            Button {
+                                if isSelected { selectedFiles.remove(photo.id) } else { selectedFiles.insert(photo.id) }
+                                trashMessage = ""
+                            } label: {
+                                PhotoThumbnail(url: photo.url)
+                                    .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isSelected ? OpsTheme.lilac : OpsTheme.cardStroke, lineWidth: isSelected ? 2 : 1))
+                                    .overlay(alignment: .topTrailing) {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(isSelected ? OpsTheme.lilac : .white)
+                                            .padding(6).background(.black.opacity(0.65), in: Circle()).padding(6)
+                                    }
+                            }.buttonStyle(.plain)
+                                .disabled(lastKept)
+                                .accessibilityLabel((isSelected ? "Deselect " : "Select ") + photo.url.lastPathComponent)
+                            HStack {
+                                Text(isSelected ? "Selected" : photo.id == group.first?.id ? "Suggested keep" : "Keep")
+                                    .foregroundStyle(isSelected ? OpsTheme.lilac : OpsTheme.sage)
+                                Spacer()
+                                Button {
+                                    NSWorkspace.shared.activateFileViewerSelecting([photo.url])
+                                } label: { Image(systemName: "folder") }
+                                    .buttonStyle(.plain).accessibilityLabel("Show in Finder").help("Show in Finder")
+                            }.font(.caption.weight(.semibold))
+                            Text(photo.url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(photo.url.path)
+                            Text(ByteFormat.string(from: photo.bytes)).foregroundStyle(OpsTheme.secondary)
+                            Text(photo.lastOpenedText).lineLimit(1).foregroundStyle(OpsTheme.secondary)
+                        }.font(.caption).frame(width: 156, alignment: .leading)
+                    }
+                }
+            }
+        }.modifier(GlassCard())
+    }
+
     private func moveSelectedToTrash() {
         let selected = findings.filter { selectedFiles.contains($0.id) }
+        if selectedTool == "Similar photos" {
+            let affectedGroups = photoGroups.filter { $0.contains { selectedFiles.contains($0.id) } }
+            guard affectedGroups.allSatisfy({ group in
+                group.contains { photo in
+                    !selectedFiles.contains(photo.id)
+                        && photo.url.resolvingSymlinksInPath().path == photo.id
+                        && (try? photo.url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+                }
+            }) else {
+                trashMessage = "Keep one available photo in each group. Scan again if files have moved."
+                return
+            }
+        }
         if selectedTool == "Duplicates" {
             let selectedPaths = Set(selected.map(\.id))
             let affected = Set(selected.compactMap(\.duplicateHash))
@@ -507,7 +620,7 @@ struct MacOverview: View {
 
     private func toolColor(_ name: String) -> Color {
         switch name {
-        case "System data", "Storage map", "Cleanup": return OpsTheme.sage
+        case "System data", "Storage map": return OpsTheme.sage
         case "Large files", "Duplicates", "Similar photos": return OpsTheme.lilac
         case "App uninstaller", "App updates", "Extensions": return OpsTheme.sand
         case "Security", "Malware scan", "Privacy": return OpsTheme.sky
@@ -584,7 +697,7 @@ private struct PhotoThumbnail: View {
             if let image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) }
             else { Image(systemName: "photo").foregroundStyle(OpsTheme.mint) }
         }
-        .frame(width: 68, height: 52)
+        .frame(width: 156, height: 112)
         .task(id: url) {
             let sourceURL = url
             image = await Task.detached(priority: .utility) {
@@ -592,7 +705,7 @@ private struct PhotoThumbnail: View {
                 return CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 160
+                    kCGImageSourceThumbnailMaxPixelSize: 320
                 ] as CFDictionary)
             }.value
         }

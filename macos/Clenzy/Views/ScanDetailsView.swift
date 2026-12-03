@@ -8,13 +8,17 @@ struct ScanDetailsView: View {
             Text(model.reviewingBrowsers ? "Browser cleanup" : "[ PREVIEW ]")
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundStyle(OpsTheme.mint)
-            Text("Estimated recoverable space. Cleaning re-checks every file before it is removed.")
+            Text("Review eligible files, access limits, and additional caches. Cleaning re-checks eligibility before removal.")
                 .foregroundStyle(OpsTheme.secondary)
                 .font(.system(size: 12))
             if model.reviewingBrowsers && model.estimates.isEmpty { Text("Enable Safari or Chrome cleanup in Settings to include its cache.") }
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(model.estimates) { estimate in
+                        if estimate.id == model.estimates.first(where: { $0.id.hasPrefix("cache-inventory-") })?.id {
+                            Text("Additional app caches · review only").font(.headline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         HStack(spacing: 14) {
                             Image(systemName: "sparkles")
                                 .foregroundStyle(OpsTheme.mint)
@@ -26,7 +30,7 @@ struct ScanDetailsView: View {
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text(ByteFormat.string(from: estimate.byteCount)).foregroundStyle(OpsTheme.mint)
+                                Text(size(estimate)).foregroundStyle(OpsTheme.mint)
                                 Text("\(estimate.fileCount) files").font(.caption).foregroundStyle(OpsTheme.secondary)
                             }.monospacedDigit()
                         }.modifier(GlassCard())
@@ -48,6 +52,13 @@ struct ScanDetailsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ClenzyBackground())
         .foregroundStyle(OpsTheme.text)
+    }
+
+    private func size(_ estimate: ModuleEstimate) -> String {
+        if case .unavailable = estimate.status {
+            return estimate.byteCount > 0 ? ByteFormat.string(from: estimate.byteCount) + " measured" : "Unavailable"
+        }
+        return ByteFormat.string(from: estimate.byteCount)
     }
 
     private func status(_ estimate: ModuleEstimate) -> String {
