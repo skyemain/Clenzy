@@ -6,7 +6,7 @@ struct OverviewVitals: View {
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-            tile("Storage used", "internaldrive", OpsTheme.sky, model.health.disk.map { ByteFormat.string(from: $0.usedBytes) })
+            tile("Storage used", "internaldrive", OpsTheme.sky, model.health.disk.map { ByteCountFormatter.string(fromByteCount: $0.usedBytes, countStyle: .decimal) })
             tile("Battery life", "battery.75percent", OpsTheme.sage, model.health.battery?.timeRemaining)
             tile("Battery health", "heart.fill", OpsTheme.sage, model.health.battery?.healthFraction.map { "\(Int($0 * 100))%" } ?? model.health.battery?.health)
             tile("Memory", "memorychip", OpsTheme.lilac, ByteFormat.string(from: Int64(model.memory.usedBytes)))
@@ -19,7 +19,7 @@ struct OverviewVitals: View {
             Text(value ?? "Unavailable").font(.system(.headline, design: .rounded)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .leading)
-        .background(OpsTheme.overviewSurface, in: RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.09)))
+        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(tint.opacity(0.32)))
     }
 }

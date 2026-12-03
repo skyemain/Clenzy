@@ -83,7 +83,7 @@ struct MacOverview: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(isGroupedReview ? (selectedTool ?? "Advanced tools") : showAdvanced ? "Advanced tools" : "Your Mac overview")
                         .font(.system(size: 27, weight: .semibold, design: .rounded))
-                    if !isGroupedReview {
+                    if showAdvanced && !isGroupedReview {
                         Text(showAdvanced ? "Storage, maintenance and protection tools." : "Storage, cleanup and system activity.")
                             .foregroundStyle(OpsTheme.secondary)
                     }
@@ -293,31 +293,30 @@ struct MacOverview: View {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("QUICK CLEAN").font(.caption.bold()).foregroundStyle(OpsTheme.mint)
-                                Text(readyBytes.map { $0 == 0 && blockedCleanup > 0 ? "Cleanup scan limited" : ByteFormat.string(from: $0) + " ready to free" } ?? "Measure available cleanup").font(.title2.bold())
-                                if let measuredAt { Text("Cleanup measured " + measuredAt.formatted()).font(.caption).foregroundStyle(OpsTheme.secondary) }
-                                if blockedCleanup > 0 {
-                                    Text("\(blockedCleanup) cleanup groups skipped or unavailable. See the scan plan for details.")
-                                        .font(.caption).foregroundStyle(OpsTheme.secondary)
+                                Label("Cleanup", systemImage: "sparkles").font(.headline).foregroundStyle(OpsTheme.mint)
+                                Text(readyBytes.map { $0 == 0 && blockedCleanup > 0 ? "Partial scan" : ByteFormat.string(from: $0) + " eligible" } ?? "Ready to scan")
+                                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                                HStack {
+                                    Button(reviewing ? "Scanning…" : "Scan Mac") { reviewMac() }
+                                        .buttonStyle(.borderedProminent).tint(OpsTheme.mintDeep).disabled(reviewing)
+                                        .help("Includes Apple, vendor and Homebrew update checks")
+                                    if planAvailable { Button("View plan") { showingPlan = true } }
+                                    if blockedCleanup > 0 { Text("\(blockedCleanup) skipped").font(.caption).foregroundStyle(OpsTheme.amber) }
                                 }
-                                Button(reviewing ? "Measuring Mac…" : "Scan Mac overview") { reviewMac() }.disabled(reviewing)
-                                if planAvailable { Button("Open scan plan") { showingPlan = true } }
                                 if !planError.isEmpty { Text(planError).font(.caption) }
-                                Text("Overview scans include Apple, vendor and Homebrew update checks.").font(.caption2).foregroundStyle(OpsTheme.secondary)
                             }
                             Spacer()
                             if let disk = model.health.disk {
                                 VStack(alignment: .trailing, spacing: 8) {
-                                    Text(disk.volumeName).font(.caption.bold()).foregroundStyle(OpsTheme.secondary)
+                                    Text(disk.volumeName).font(.caption.bold()).foregroundStyle(OpsTheme.sky)
                                     Text(ByteCountFormatter.string(fromByteCount: disk.availableBytes, countStyle: .decimal) + " available").font(.title3.bold())
-                                    Text("of " + ByteCountFormatter.string(fromByteCount: disk.totalBytes, countStyle: .decimal)).font(.caption).foregroundStyle(OpsTheme.secondary)
-                                    Text(ByteCountFormatter.string(fromByteCount: disk.usedBytes, countStyle: .decimal) + " used · " + (readyBytes.map { ByteFormat.string(from: $0) } ?? "Unmeasured") + " reclaimable").font(.caption)
-                                    if let free = disk.immediatelyFreeBytes {
-                                        Text(disk.fileSystem + " · " + ByteCountFormatter.string(fromByteCount: free, countStyle: .decimal) + " free now")
-                                            .font(.caption).foregroundStyle(OpsTheme.secondary)
-                                        Text(ByteCountFormatter.string(fromByteCount: max(0, disk.availableBytes - free), countStyle: .decimal) + " additionally available for important use")
-                                            .font(.caption2).foregroundStyle(OpsTheme.secondary)
-                                    }
+                                    DisclosureGroup("Disk details") {
+                                        Text(ByteCountFormatter.string(fromByteCount: disk.totalBytes, countStyle: .decimal) + " capacity")
+                                        if let free = disk.immediatelyFreeBytes {
+                                            Text(ByteCountFormatter.string(fromByteCount: free, countStyle: .decimal) + " free now")
+                                            Text(ByteCountFormatter.string(fromByteCount: max(0, disk.availableBytes - free), countStyle: .decimal) + " additionally available")
+                                        }
+                                    }.font(.caption).frame(width: 210, alignment: .trailing)
                                     GeometryReader { bar in
                                         let total = Double(max(1, disk.totalBytes))
                                         let used = max(0, min(disk.totalBytes, disk.usedBytes))
@@ -454,7 +453,7 @@ struct MacOverview: View {
                                     }.clipShape(Capsule())
                                 }.frame(height: 5)
                             }
-                            Text(summaries[item.0] ?? item.2).font(.caption).lineLimit(4).foregroundStyle(OpsTheme.secondary)
+                            Text(cardSummary(item.0, fallback: item.2)).font(.callout).lineLimit(1).foregroundStyle(OpsTheme.secondary)
                             Spacer(minLength: 0)
                             if let date = checked[item.0] {
                                 TimelineView(.periodic(from: date, by: 60)) { context in
@@ -466,9 +465,9 @@ struct MacOverview: View {
                             }
                         }
                         .padding(14)
-                        .frame(maxWidth: .infinity, minHeight: 148, maxHeight: 148, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: 100, maxHeight: 100, alignment: .topLeading)
                         .background(OpsTheme.overviewSurface, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.09)))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(toolColor(item.0).opacity(0.32)))
                         .help(summaries[item.0] ?? item.2)
                     }.buttonStyle(.plain)
                 }
@@ -687,6 +686,17 @@ struct MacOverview: View {
         findings.removeAll { movedPaths.contains($0.id) }
         selectedFiles.subtract(movedPaths)
         trashMessage = "\(moved.count) moved to Trash" + (failures > 0 ? " · \(failures) skipped or failed" : "")
+    }
+
+    private func cardSummary(_ name: String, fallback: String) -> String {
+        guard let full = summaries[name] else { return fallback }
+        let headline = full.components(separatedBy: .newlines).first ?? full
+        if name == "Security" { return headline.replacingOccurrences(of: " · 0 unavailable", with: "") }
+        if name == "App updates" {
+            return headline.replacingOccurrences(of: " · 0 Homebrew", with: "")
+                .replacingOccurrences(of: " · 0 lookups unavailable", with: "")
+        }
+        return headline
     }
 
     private func toolColor(_ name: String) -> Color {
