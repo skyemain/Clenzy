@@ -122,7 +122,7 @@ struct MainView: View {
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(LinearGradient(colors: [OpsTheme.mint, OpsTheme.mintDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 22, height: 22)
+                .frame(width: 27, height: 27)
             Text("CLENZY")
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .tracking(3)
@@ -137,7 +137,8 @@ struct MainView: View {
                 model.openSettings()
             } label: {
                 Image(systemName: "gearshape")
-                    .frame(width: 34, height: 34)
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(width: 40, height: 40)
                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             }
             .buttonStyle(.plain)
@@ -181,13 +182,14 @@ struct MainView: View {
                     Button { model.selectTarget(row) } label: {
                         HStack(spacing: 12) {
                             Circle().fill(row.needsAttention ? OpsTheme.amber : OpsTheme.mint)
-                                .frame(width: 8, height: 8)
+                                .frame(width: 10, height: 10)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(row.title).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                Text(row.detail).font(.system(size: 12)).foregroundStyle(OpsTheme.secondary).lineLimit(2)
+                                Text(row.title).font(.system(size: 14, weight: .semibold, design: .monospaced))
+                                Text(row.detail).font(.system(size: 13)).foregroundStyle(OpsTheme.secondary).lineLimit(2)
                             }
                             Spacer()
                             Image(systemName: row.needsAttention ? "questionmark.circle" : "chevron.right")
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(row.needsAttention ? OpsTheme.amber : OpsTheme.secondary)
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }

@@ -31,6 +31,12 @@ struct ClenzyApp: App {
         _container = StateObject(wrappedValue: AppContainer(settings: settings, main: main))
     }
 
+    private var initialWindowSize: CGSize {
+        let available = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 820)
+        let width = min(1160, available.width - 40, (available.height - 28) * 1160 / 780)
+        return CGSize(width: max(952, width), height: max(640, width * 780 / 1160))
+    }
+
     var body: some Scene {
         WindowGroup {
             MainView(model: container.main)
@@ -40,7 +46,7 @@ struct ClenzyApp: App {
                 .preferredColorScheme(colorScheme)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1040, height: 800)
+        .defaultSize(initialWindowSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appSettings) {
@@ -77,7 +83,7 @@ private struct WindowProportions: NSViewRepresentable {
     final class Anchor: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            window?.contentAspectRatio = NSSize(width: 1040, height: 800)
+            window?.contentAspectRatio = NSSize(width: 1160, height: 780)
         }
     }
     func makeNSView(context: Context) -> Anchor { Anchor() }

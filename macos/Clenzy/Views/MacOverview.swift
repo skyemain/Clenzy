@@ -29,6 +29,16 @@ struct MacOverview: View {
     @State private var pendingEviction: URL?
     @EnvironmentObject private var settings: SettingsViewModel
 
+    private static func checkAge(since date: Date, now: Date) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        if minutes < 1 { return "Just now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours) hr ago" }
+        let days = hours / 24
+        return days == 1 ? "1 day ago" : "\(days) days ago"
+    }
+
     private let declutter: [(String, String, String)] = [
         ("Large files", "doc.text.magnifyingglass", "Review large and old files"),
         ("Duplicates", "square.on.square", "Compare identical files"),
@@ -380,7 +390,14 @@ struct MacOverview: View {
                             }
                             Text(summaries[item.0] ?? item.2).font(.caption).lineLimit(4).foregroundStyle(OpsTheme.secondary)
                             Spacer(minLength: 0)
-                            if let date = checked[item.0] { Text(date, style: .relative).font(.caption2).foregroundStyle(OpsTheme.secondary).accessibilityLabel("Time since last check") }
+                            if let date = checked[item.0] {
+                                TimelineView(.periodic(from: date, by: 60)) { context in
+                                    Text("Last checked · " + Self.checkAge(since: date, now: context.date))
+                                        .font(.caption2)
+                                        .foregroundStyle(OpsTheme.secondary)
+                                }
+                                .help(date.formatted())
+                            }
                         }
                         .padding(14)
                         .frame(maxWidth: .infinity, minHeight: 148, maxHeight: 148, alignment: .topLeading)
