@@ -19,7 +19,8 @@ fi
 stage="$(mktemp -d)"
 trap 'rm -rf "${stage}"; hdiutil detach "/Volumes/Clenzy" >/dev/null 2>&1 || true' EXIT
 mkdir -p "${stage}/.background"
-cp -R "${app}" "${stage}/Clenzy.app"
+cp -RX "${app}" "${stage}/Clenzy.app"
+codesign --verify --deep --strict "${stage}/Clenzy.app"
 ln -s /Applications "${stage}/Applications"
 cat > "${stage}/Read Me.txt" <<'INSTALL'
 Quit CleanSlate or Clenzy. Drag Clenzy.app to Applications; replace an existing Clenzy.
