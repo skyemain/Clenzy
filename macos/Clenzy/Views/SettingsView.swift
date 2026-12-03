@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsViewModel
     @AppStorage("moveCleanupToTrash") private var reversible = true
+    @AppStorage("monitor.shortcut") private var shortcut = false
     @State private var showRemoved = false
     @State private var exclusion = ""
 
@@ -21,6 +22,7 @@ struct SettingsView: View {
                     Text("Light").tag(AppTheme.light)
                 }
                 Toggle("Show menu bar icon", isOn: binding(\.showMenuBarIcon))
+                Toggle("Open Clenzy with ⌃⌥⌘C", isOn: $shortcut)
                 Text(loginText).font(.caption).foregroundStyle(OpsTheme.secondary)
             }
             settingsGroup("Cleaning") {

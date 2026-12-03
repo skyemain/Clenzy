@@ -17,7 +17,7 @@ enum SystemCleaners {
     }
 
     private static func serviceCacheCutoff(_ relative: String, context: ScanContext) -> Date? {
-        if context.mode == .manual && relative == "Library/Caches/com.apple.helpd" { return nil }
+        if context.mode == .manual && (relative == "Library/Caches/com.apple.helpd" || relative.hasPrefix("Library/Caches/Homebrew/")) { return nil }
         return context.now.addingTimeInterval(-looseCacheAge)
     }
 

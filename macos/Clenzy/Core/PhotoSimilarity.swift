@@ -49,14 +49,14 @@ enum PhotoSimilarity {
     }
 
     // With at most three differing bits, one of four 16-bit bands must match.
-    static func clusters(_ hashes: [UInt64]) -> [[Int]] {
+    static func clusters(_ hashes: [UInt64], strict: Bool = false) -> [[Int]] {
         var buckets: [Int: [Int]] = [:]
         var groups: [[Int]] = []
         for (index, hash) in hashes.enumerated() {
             let bands = (0..<4).map { ($0 << 16) | Int((hash >> ($0 * 16)) & 0xffff) }
             let candidates = Set(bands.flatMap { buckets[$0] ?? [] })
             if let match = candidates.sorted().first(where: {
-                (hash ^ hashes[groups[$0][0]]).nonzeroBitCount <= 3
+                (hash ^ hashes[groups[$0][0]]).nonzeroBitCount <= (strict ? 1 : 3)
             }) {
                 groups[match].append(index)
             } else {

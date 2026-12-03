@@ -39,7 +39,9 @@ enum ProtectedPaths {
         "Library/Caches/com.apple.touristd",
         "Library/Caches/Homebrew/downloads",
         "Library/Caches/pip/http-v2",
-        "Library/Caches/pip/wheels"
+        "Library/Caches/pip/wheels",
+        "Library/Caches/Homebrew/api",
+        "Library/Caches/Homebrew/bootsnap"
     ]
 
     /// Relative to the home directory. These trees are refused as approved roots.

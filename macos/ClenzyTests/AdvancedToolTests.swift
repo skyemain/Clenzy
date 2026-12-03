@@ -52,6 +52,7 @@ final class AdvancedToolTests: XCTestCase {
 
     func testPhotosRequireNearMatchToGroupRepresentative() {
         XCTAssertEqual(PhotoSimilarity.clusters([0, 7, 15, UInt64.max]), [[0, 1]])
+        XCTAssertEqual(PhotoSimilarity.clusters([0, 1, 7, UInt64.max], strict: true), [[0, 1]])
     }
 
     func testShredRejectsChangedFilesAndHardLinks() throws {

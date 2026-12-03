@@ -1,22 +1,55 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
+import UserNotifications
 import SwiftUI
 
 @MainActor
 final class AppContainer: ObservableObject {
     let settings: SettingsViewModel
     let main: MainViewModel
+    private let shortcut = OpenWindowShortcut()
     private var subscriptions = Set<AnyCancellable>()
 
     init(settings: SettingsViewModel, main: MainViewModel) {
         self.settings = settings
         self.main = main
+        shortcut.update()
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .sink { [weak self] _ in self?.shortcut.update() }.store(in: &subscriptions)
+        Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in
+            self?.checkSchedule()
+        }.store(in: &subscriptions)
         settings.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
         main.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
+    }
+    private var measuring = false
+
+    private func checkSchedule() {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "monitor.lowSpace"), let available = DiskHealthService.snapshot()?.availableBytes {
+            if available < 10_000_000_000 && !defaults.bool(forKey: "monitor.warned") {
+                let content = UNMutableNotificationContent()
+                content.title = "Mac storage is low"
+                content.body = ByteFormat.string(from: available) + " available"
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "low-storage", content: content, trigger: nil))
+                defaults.set(true, forKey: "monitor.warned")
+            } else if available >= 10_000_000_000 { defaults.removeObject(forKey: "monitor.warned") }
+        }
+        guard defaults.bool(forKey: "monitor.daily"), !measuring, main.phase != .working,
+              Date().timeIntervalSince1970 - defaults.double(forKey: "monitor.lastScan") >= 86400 else { return }
+        measuring = true
+        Task {
+            defer { measuring = false }
+            if let result = try? await main.overviewCleanup() {
+                defaults.set(Date().timeIntervalSince1970, forKey: "monitor.lastScan")
+                defaults.set(Date().formatted() + " · " + ByteFormat.string(from: result.bytes) + " eligible", forKey: "monitor.result")
+            }
+        }
     }
 }
 
@@ -56,6 +89,10 @@ struct ClenzyApp: App {
         }
 
         MenuBarExtra("Clenzy", systemImage: "circle.hexagongrid", isInserted: menuBarInserted) {
+            if let disk = DiskHealthService.snapshot() {
+                Text(ByteFormat.string(from: disk.availableBytes) + " available")
+            }
+            Text(ByteFormat.string(from: Int64(container.main.memory.usedBytes)) + " memory used")
             Button("Open Clenzy") {
                 NSApp.activate(ignoringOtherApps: true)
             }
@@ -88,4 +125,39 @@ private struct WindowProportions: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ nsView: Anchor, context: Context) {}
+}
+
+private final class OpenWindowShortcut {
+    private var hotKey: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private var configured: Bool?
+
+    func update() {
+        let enabled = UserDefaults.standard.bool(forKey: "monitor.shortcut")
+        guard configured != enabled else { return }
+        configured = enabled
+        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        guard enabled else { return }
+        if handler == nil {
+            var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var id = EventHotKeyID()
+                guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                    nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr, id.signature == 0x434C4E5A else { return OSStatus(eventNotHandledErr) }
+                DispatchQueue.main.async {
+                    NSApp.activate(ignoringOtherApps: true)
+                    NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+                }
+                return noErr
+            }, 1, &event, nil, &handler)
+        }
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey | cmdKey),
+            EventHotKeyID(signature: 0x434C4E5A, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        if status != noErr { UserDefaults.standard.set(false, forKey: "monitor.shortcut") }
+    }
+
+    deinit {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let handler { RemoveEventHandler(handler) }
+    }
 }

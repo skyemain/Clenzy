@@ -49,10 +49,13 @@ struct MacOverview: View {
         return days == 1 ? "1 day ago" : "\(days) days ago"
     }
 
+    @AppStorage("strictPhotoMatching") private var strictPhotos = false
+
     private let declutter: [(String, String, String)] = [
         ("Large files", "doc.text.magnifyingglass", "Review large and old files"),
         ("Duplicates", "square.on.square", "Compare identical files"),
         ("Similar photos", "photo.on.rectangle", "Review related photos"),
+        ("Photo bursts", "rectangle.stack", "Review bursts in Photos"),
         ("Photos & videos", "photo.stack", "Browse media by size or last use"),
         ("App leftovers", "archivebox", "Review possible support folders"),
         ("App uninstaller", "app.badge", "Review apps and their files"),
@@ -73,7 +76,9 @@ struct MacOverview: View {
 
     private let storage = [
         ("System data", "externaldrive", "Understand Library storage"),
-        ("Storage map", "folder", "Explore folders by size")
+        ("Storage map", "folder", "Explore folders by size"),
+        ("Developer storage", "hammer", "Local models and workspaces"),
+        ("APFS snapshots", "clock.arrow.circlepath", "Startup disk snapshots")
     ]
     private var tools: [(String, String, String)] { storage + declutter + utilities }
 
@@ -133,6 +138,10 @@ struct MacOverview: View {
                             Toggle("Oldest use first", isOn: $orderByLastUse).toggleStyle(.checkbox)
                             TextField("Filter by name, type or folder", text: $fileSearch)
                                 .textFieldStyle(.roundedBorder).frame(maxWidth: 245)
+                        }
+                        if selectedTool == "Similar photos" {
+                            Toggle("Strict matches", isOn: $strictPhotos).toggleStyle(.checkbox)
+                                .onChange(of: strictPhotos) { _ in scan("Similar photos") }
                         }
                         if selectedTool == "Storage map", let folder = mapFolder {
                             Button("Top folders") { mapFolder = nil; scan("Storage map") }
@@ -205,6 +214,11 @@ struct MacOverview: View {
                                     if selectedTool == "App uninstaller", finding.owner == nil,
                                        let identifier = Bundle(url: finding.url)?.bundleIdentifier,
                                        findings.contains(where: { $0.owner == identifier }) {
+                                        Button("Review reset") {
+                                            selectedFiles = Set(findings.filter { $0.owner == identifier }.map(\.id))
+                                            expandedApps.insert(finding.id)
+                                            trashMessage = "App data selected for reset. Review before moving to Trash."
+                                        }
                                         Button(expandedApps.contains(finding.id) ? "Hide app data" : "Review app data") {
                                             if !expandedApps.insert(finding.id).inserted { expandedApps.remove(finding.id) }
                                         }
@@ -353,7 +367,7 @@ struct MacOverview: View {
     private var visibleFindings: [StorageFinding] {
         let rows = orderedFindings
         guard selectedTool == "App uninstaller" else {
-            return rows.filter { fileSearch.isEmpty || $0.id.localizedCaseInsensitiveContains(fileSearch) }
+            return rows.filter { fileSearch.isEmpty || $0.id.localizedCaseInsensitiveContains(fileSearch) || $0.group?.localizedCaseInsensitiveContains(fileSearch) == true }
         }
         let children = Dictionary(grouping: rows.filter { $0.owner != nil }, by: { $0.owner! })
         return rows.filter { $0.owner == nil }.flatMap { app -> [StorageFinding] in
@@ -416,7 +430,8 @@ struct MacOverview: View {
             if headlineOnly { reviewing = false; return }
             async let updateCheck: Void = checkUpdates()
             for name in ["App uninstaller", "Storage map", "System data", "Startup items", "Extensions", "Large files", "Duplicates", "Similar photos", "Cloud storage", "Privacy"] {
-                let result = await Task.detached(priority: .utility) { StorageFinding.scan(name, exclusions: exclusions) }.value
+                let strict = strictPhotos
+                let result = await Task.detached(priority: .utility) { StorageFinding.scan(name, strictPhotos: strict, exclusions: exclusions) }.value
                 bars[name] = OverviewMetrics.segments(name, result.items)
                 UserDefaults.standard.set(bars, forKey: "overview.bars")
                 summaries[name] = await Task.detached { name == "Startup items" ? OverviewMetrics.startup(result.items) : OverviewMetrics.summary(name, result.items) }.value
@@ -733,6 +748,7 @@ struct MacOverview: View {
                     [
                         ("FileVault", runSecurityCheck("/usr/bin/fdesetup", ["status"])),
                         ("System Integrity Protection", runSecurityCheck("/usr/bin/csrutil", ["status"])),
+                        ("XProtect", runSecurityCheck("/usr/bin/xprotect", ["status"])),
                         ("Gatekeeper", runSecurityCheck("/usr/sbin/spctl", ["--status"])),
                         ("Application firewall", runSecurityCheck("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"]))
                     ]
@@ -755,7 +771,8 @@ struct MacOverview: View {
         Task {
             let folder = mapFolder
             let exclusions = settings.preferences.excludedPaths
-            let results = await Task.detached(priority: .userInitiated) { StorageFinding.scan(name, folder: folder, exclusions: exclusions) }.value
+            let strict = strictPhotos
+            let results = await Task.detached(priority: .userInitiated) { StorageFinding.scan(name, strictPhotos: strict, folder: folder, exclusions: exclusions) }.value
             guard scanID == requestID else { return }
             findings = results.items.filter { !ScanContext.isExcluded($0.id, exclusions: exclusions) }
             scanMessage = results.message

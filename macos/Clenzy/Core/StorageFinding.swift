@@ -42,6 +42,7 @@ struct StorageFinding: Identifiable {
         guard identifier.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil,
               !identifier.hasPrefix("com.apple."), identifier != Bundle.main.bundleIdentifier else { return [] }
         return ["Library/Caches/" + identifier, "Library/Application Support/" + identifier,
+                "Library/Logs/" + identifier, "Library/HTTPStorages/" + identifier,
                 "Library/Preferences/" + identifier + ".plist", "Library/Saved Application State/" + identifier + ".savedState"]
             .map { home.appendingPathComponent($0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) && $0.resolvingSymlinksInPath().path == $0.path }
@@ -54,7 +55,7 @@ struct StorageFinding: Identifiable {
         return values.isRegularFile == true && values.isSymbolicLink != true && values.isUbiquitousItem == true && values.ubiquitousItemIsUploaded == true && values.ubiquitousItemHasUnresolvedConflicts == false && values.ubiquitousItemDownloadingStatus == .current
     }
 
-    static func scan(_ name: String, folder: URL? = nil, exclusions: [String] = [], home: URL = FileManager.default.homeDirectoryForCurrentUser) -> (items: [StorageFinding], message: String) {
+    static func scan(_ name: String, strictPhotos: Bool = false, folder: URL? = nil, exclusions: [String] = [], home: URL = FileManager.default.homeDirectoryForCurrentUser) -> (items: [StorageFinding], message: String) {
         let fm = FileManager.default
         if name == "Cloud storage" {
             let root = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
@@ -95,6 +96,19 @@ struct StorageFinding: Identifiable {
             }
             return (entries.sorted { $0.bytes > $1.bytes }, "Select browser cache files and recent-document lists to clear. Quit the browser before clearing its cache.")
         }
+        if name == "Developer storage" {
+            let roots = [(".ollama/models", "Ollama models"), (".cache/huggingface/hub", "Hugging Face models"),
+                         (".codex/sessions", "Codex sessions"), (".codex/worktrees", "Codex worktrees"),
+                         (".lmstudio/models", "LM Studio models")]
+            let items = roots.compactMap { path, label -> StorageFinding? in
+                let url = home.appendingPathComponent(path)
+                guard fm.fileExists(atPath: url.path), !ScanContext.isExcluded(url.path, exclusions: exclusions),
+                      url.resolvingSymlinksInPath().path == url.path else { return nil }
+                let stats = DirectoryWalker.collect(root: url, minimumAge: nil, exclusions: exclusions, fileManager: fm, includeHidden: true)
+                return StorageFinding(url: url, bytes: stats.byteCount, group: label, isFolder: true)
+            }
+            return (items.sorted { $0.bytes > $1.bytes }, "Local models, sessions and worktrees")
+        }
         if name == "Storage map" {
             let urls = folder.map { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] } ?? ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Library"].map { home.appendingPathComponent($0) }
             var incomplete = false
@@ -129,6 +143,17 @@ struct StorageFinding: Identifiable {
                     let stats = DirectoryWalker.collect(root: url, minimumAge: nil, exclusions: exclusions, fileManager: fm, includeHidden: true)
                     let bytes = stats.byteCount > 0 ? stats.byteCount : Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                     extensions.append(StorageFinding(url: url, bytes: bytes, lastOpened: openedDate(url)))
+                }
+            }
+            for apps in [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")] {
+                for app in (try? fm.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)) ?? [] where app.pathExtension == "app" {
+                    let plugins = app.appendingPathComponent("Contents/PlugIns")
+                    for url in (try? fm.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)) ?? [] where url.pathExtension == "appex" {
+                        let info = Bundle(url: url)?.infoDictionary?["NSExtension"] as? [String: Any]
+                        guard let point = info?["NSExtensionPointIdentifier"] as? String, point.hasPrefix("com.apple.Safari.") else { continue }
+                        let bytes = DirectoryWalker.collect(root: url, minimumAge: nil, exclusions: exclusions, fileManager: fm).byteCount
+                        extensions.append(StorageFinding(url: url, bytes: bytes, group: "Safari · " + app.deletingPathExtension().lastPathComponent))
+                    }
                 }
             }
             for browser in ["Google/Chrome", "Microsoft Edge", "BraveSoftware/Brave-Browser"] {
@@ -215,7 +240,13 @@ struct StorageFinding: Identifiable {
                 for url in files.urls {
                     guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) || type.conforms(to: .movie),
                           let v = try? url.resourceValues(forKeys: [.fileSizeKey,.contentModificationDateKey]) else { continue }
-                    items.append(StorageFinding(url: url, bytes: Int64(v.fileSize ?? 0), lastOpened: openedDate(url), modified: v.contentModificationDate, group: type.conforms(to: .movie) ? "Video" : "Photo"))
+                    var category = type.conforms(to: .movie) ? "Video" : "Photo"
+                    if category == "Photo", let metadata = MDItemCreateWithURL(nil, url as CFURL),
+                       MDItemCopyAttribute(metadata, "kMDItemIsScreenCapture" as CFString) as? Bool == true,
+                       let date = v.contentModificationDate, Date().timeIntervalSince(date) >= 90 * 86400 {
+                        category = "Old screenshot"
+                    }
+                    items.append(StorageFinding(url: url, bytes: Int64(v.fileSize ?? 0), lastOpened: openedDate(url), modified: v.contentModificationDate, group: category))
                 }
             }
             return (items.sorted { $0.bytes > $1.bytes }, "Loose photos and videos in personal folders, including small files and unique images.")
@@ -235,7 +266,7 @@ struct StorageFinding: Identifiable {
                     items.append(StorageFinding(url: url, bytes: Int64(values.fileSize ?? 0), lastOpened: openedDate(url), modified: values.contentModificationDate, pixelWidth: properties?[kCGImagePropertyPixelWidth] as? Int ?? 0, pixelHeight: properties?[kCGImagePropertyPixelHeight] as? Int ?? 0))
                 }
             }
-            let matches = PhotoSimilarity.clusters(hashes).enumerated().flatMap { group, indices in
+            let matches = PhotoSimilarity.clusters(hashes, strict: strictPhotos).enumerated().flatMap { group, indices in
                 indices.map { index in
                     var item = items[index]
                     item.group = "Photo group " + String(group + 1)

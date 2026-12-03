@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+import Photos
+import UserNotifications
 
 struct CommandResult: Sendable {
     let status: Int32
@@ -28,6 +30,9 @@ struct MacUtilities: View {
     let tool: String
     let memory: MemorySnapshot
     @State private var report = ""
+    @AppStorage("monitor.daily") private var dailyScan = false
+    @AppStorage("monitor.lowSpace") private var lowSpace = false
+    @AppStorage("monitor.result") private var scheduledResult = ""
     @State private var busy = false
     @State private var hits: [KnownExecutableScan.Hit] = []
     @State private var quarantine: KnownExecutableScan.Hit?
@@ -36,7 +41,7 @@ struct MacUtilities: View {
     @State private var dropped: [ShredFile] = []
     @State private var confirming = false
 
-    static let names = ["Maintenance", "App updates", "Malware scan", "File shredder", "Performance"]
+    static let names = ["Photo bursts", "APFS snapshots", "Maintenance", "App updates", "Malware scan", "File shredder", "Performance"]
     private var brew: String? {
         ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first(where: FileManager.default.isExecutableFile)
     }
@@ -45,14 +50,53 @@ struct MacUtilities: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 switch tool {
+                case "Photo bursts":
+                    Button("Find bursts in Photos") {
+                        busy = true
+                        Task {
+                            let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                            if status == .authorized || status == .limited {
+                                report = await Task.detached(priority: .utility) {
+                                    let options = PHFetchOptions()
+                                    options.includeAllBurstAssets = true
+                                    options.predicate = NSPredicate(format: "burstIdentifier != nil")
+                                    let assets = PHAsset.fetchAssets(with: .image, options: options)
+                                    var bursts: [String: (Date?, Int)] = [:]
+                                    assets.enumerateObjects { asset, _, _ in
+                                        guard let id = asset.burstIdentifier else { return }
+                                        let previous = bursts[id]
+                                        bursts[id] = (previous?.0 ?? asset.creationDate, (previous?.1 ?? 0) + 1)
+                                    }
+                                    let entries = bursts.values.sorted { ($0.0 ?? .distantPast) > ($1.0 ?? .distantPast) }
+                                    return entries.isEmpty ? "No bursts in accessible photos." : entries.map { date, count in
+                                        (date?.formatted() ?? "Unknown date") + " · " + String(count) + " photos"
+                                    }.joined(separator: "\n")
+                                }.value
+                            } else { report = "Allow Photos access in System Settings to review bursts." }
+                            busy = false
+                        }
+                    }
+                case "APFS snapshots":
+                    Button("List startup snapshots") { run("/usr/sbin/diskutil", ["apfs", "listSnapshots", "/"]) }
+                    Button("List data snapshots") { run("/usr/sbin/diskutil", ["apfs", "listSnapshots", "/System/Volumes/Data"]) }
                 case "Maintenance":
                     Text("Check the startup volume or rebuild your account’s Quick Look thumbnail cache.")
                     HStack {
                         Button("Verify startup volume") { run("/usr/sbin/diskutil", ["verifyVolume", "/"]) }
+                        Button("Flush DNS…") { run("/usr/bin/osascript", ["-e", #"do shell script "/usr/bin/dscacheutil -flushcache && /usr/bin/killall -HUP mDNSResponder" with administrator privileges"#]) }
+                        Button("Reindex Spotlight…") { run("/usr/bin/osascript", ["-e", #"do shell script "/usr/bin/mdutil -E /" with administrator privileges"#]) }
                         Button("Reset thumbnails") { run("/usr/bin/qlmanage", ["-r", "cache"]) }
                     }
                 case "Performance":
+                    Toggle("Daily cleanup scan while Clenzy is open", isOn: $dailyScan)
+                    Toggle("Notify below 10 GB available", isOn: $lowSpace)
+                        .onChange(of: lowSpace) { enabled in
+                            if enabled { UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in } }
+                        }
+                    if dailyScan && !scheduledResult.isEmpty { Text(scheduledResult).font(.caption) }
                     HealthHistory(memory: memory)
+                    Button("Network traffic by interface") { run("/usr/sbin/netstat", ["-ibn"]) }
+                    Button("Connected device batteries") { run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-detailLevel", "mini"]) }
                     Button("Sample CPU and processes") { run("/usr/bin/top", ["-l", "2", "-s", "1", "-n", "10", "-o", "cpu", "-stats", "pid,command,cpu,mem"]) }
                 case "App updates":
                     Text("Check installed Homebrew casks for available updates. Check Apple and vendor feeds to look up App Store and supported directly installed apps.")
