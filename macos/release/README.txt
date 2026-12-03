@@ -4,7 +4,7 @@ Share Clenzy-latest-mac-universal.dmg for the latest successful build.
 Clenzy-1.0.2-mac-universal.dmg is the same build with its version in the filename.
 Verify downloads against SHA256SUMS.txt.
 
-Source commit: a76d6279d9c2af72d7a320316ecc1605dc0b8bc9
+Source commit: 2e2bfbd6262ba9e31c4c1ab5a88e2f26480c81fe
 Build: locally verified universal Release, 67 tests passed.
 
 Quit CleanSlate or Clenzy, then drag Clenzy to Applications.
