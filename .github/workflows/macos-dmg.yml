@@ -58,18 +58,18 @@ jobs:
           path: macos/release/Clenzy-1.0.2-mac-universal.dmg
           if-no-files-found: error
 
-      - name: Keep the latest DMG in the mac branch
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/mac'
+      - name: Keep the latest DMG in the source branch
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/mac' || github.ref == 'refs/heads/mac-develop')
         env:
+          RELEASE_BRANCH: ${{ github.ref_name }}
           SOURCE_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          git fetch origin mac
-          if [ "$(git rev-parse origin/mac)" != "$SOURCE_SHA" ]; then
+          git fetch origin "refs/heads/$RELEASE_BRANCH"
+          if [ "$(git rev-parse FETCH_HEAD)" != "$SOURCE_SHA" ]; then
             echo "A newer source commit exists; its workflow will publish the latest DMG."
             exit 0
           fi
-          echo "RELEASE_READY=true" >> "$GITHUB_ENV"
           find macos/release -maxdepth 1 -name '*.dmg' ! -name 'Clenzy-1.0.2-mac-universal.dmg' -delete
           cp macos/release/Clenzy-1.0.2-mac-universal.dmg macos/release/Clenzy-latest-mac-universal.dmg
           (cd macos/release && shasum -a 256 *.dmg > SHA256SUMS.txt)
@@ -94,10 +94,11 @@ jobs:
           git add -A macos/release
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Publish latest macOS DMG [skip ci]"
-          git push origin HEAD:mac
+          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+          echo "RELEASE_READY=true" >> "$GITHUB_ENV"
 
       - name: Publish GitHub release
-        if: github.event_name != 'pull_request' && env.RELEASE_READY == 'true'
+        if: github.ref == 'refs/heads/mac' && env.RELEASE_READY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
