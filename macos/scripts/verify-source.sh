@@ -24,7 +24,10 @@ for path in "${required[@]}"; do
   test -f "${path}" || { echo "missing ${path}" >&2; exit 1; }
 done
 
-if grep -R -n -E 'rm -rf|sudo |SIGKILL|forceTerminate|tccutil|csrutil' --include='*.swift' Clenzy ClenzyTests; then
+# The exact read-only SIP status invocation is used by the Security dashboard.
+if grep -R -n -E 'rm -rf|sudo |SIGKILL|forceTerminate|tccutil|csrutil' --include='*.swift' Clenzy ClenzyTests |
+  sed 's|"/usr/bin/csrutil", \["status"\]||g' |
+  grep -E 'rm -rf|sudo |SIGKILL|forceTerminate|tccutil|csrutil'; then
   echo "error: a Swift file contains a forbidden cleanup or security bypass." >&2
   exit 1
 fi
