@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import CryptoKit
 import UniformTypeIdentifiers
 
@@ -13,6 +14,8 @@ struct StorageFinding: Identifiable {
     var isFolder = false
     var canEvict = false
     var owner: String? = nil
+    var pixelWidth = 0
+    var pixelHeight = 0
     var lastOpenedText: String {
         guard let lastOpened else { return "Last opened unavailable" }
         return "Last opened " + lastOpened.formatted(date: .abbreviated, time: .omitted)
@@ -66,6 +69,12 @@ struct StorageFinding: Identifiable {
                     for file in DirectoryWalker.files(root: provider, minimumAge: nil, exclusions: exclusions, fileManager: fm).urls {
                         let bytes = (try? file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize) ?? 0
                         if bytes > 0 { others.append(StorageFinding(url: file, bytes: Int64(bytes), group: "OneDrive download", canEvict: true)) }
+                    }
+                } else if provider.lastPathComponent.hasPrefix("Dropbox") || provider.lastPathComponent.hasPrefix("GoogleDrive") {
+                    let label = provider.lastPathComponent.hasPrefix("Dropbox") ? "Dropbox · Make online-only in Finder" : "Google Drive · Manage offline access in Finder"
+                    for file in DirectoryWalker.files(root: provider, minimumAge: nil, exclusions: exclusions, fileManager: fm).urls {
+                        let bytes = (try? file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize) ?? 0
+                        if bytes > 0 { others.append(StorageFinding(url: file, bytes: Int64(bytes), group: label)) }
                     }
                 } else {
                     others.append(StorageFinding(url: provider, bytes: DirectoryWalker.collect(root: provider, minimumAge: nil, exclusions: exclusions, fileManager: fm).byteCount, group: "Provider-managed folder"))
@@ -145,7 +154,7 @@ struct StorageFinding: Identifiable {
                 let url = library.appendingPathComponent(name)
                 let stats = DirectoryWalker.collect(root: url, minimumAge: nil, exclusions: exclusions, fileManager: fm, includeHidden: true)
                 incomplete = incomplete || stats.accessDenied || stats.skippedCount > 0
-                return StorageFinding(url: url, bytes: stats.byteCount)
+                return StorageFinding(url: url, bytes: stats.byteCount, isFolder: true)
             }.sorted { $0.bytes > $1.bytes }
             return (entries, incomplete ? "Accessible files measured. Some items were skipped or inaccessible." : "Measured accessible files in your Library.")
         }
@@ -219,8 +228,11 @@ struct StorageFinding: Identifiable {
                 for url in result.urls where ["jpg","jpeg","png","tiff","tif","heic","webp"].contains(url.pathExtension.lowercased()) {
                     guard let hash = autoreleasepool(invoking: { PhotoSimilarity.fingerprint(url) }),
                           let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
+                    let properties = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
+                        CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]
+                    }
                     hashes.append(hash)
-                    items.append(StorageFinding(url: url, bytes: Int64(values.fileSize ?? 0), lastOpened: openedDate(url), modified: values.contentModificationDate))
+                    items.append(StorageFinding(url: url, bytes: Int64(values.fileSize ?? 0), lastOpened: openedDate(url), modified: values.contentModificationDate, pixelWidth: properties?[kCGImagePropertyPixelWidth] as? Int ?? 0, pixelHeight: properties?[kCGImagePropertyPixelHeight] as? Int ?? 0))
                 }
             }
             let matches = PhotoSimilarity.clusters(hashes).enumerated().flatMap { group, indices in

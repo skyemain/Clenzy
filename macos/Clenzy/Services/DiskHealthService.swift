@@ -6,12 +6,13 @@ struct DiskSnapshot: Equatable, Sendable {
     var availableBytes: Int64
     var usedBytes: Int64
     var fileSystem: String
+    var immediatelyFreeBytes: Int64? = nil
     var volumeName: String
 }
 
 enum DiskHealthService {
     static func snapshot(at url: URL = URL(fileURLWithPath: "/")) -> DiskSnapshot? {
-        let fm = FileManager()
+
         guard let values = try? url.resourceValues(forKeys: [
             .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeNameKey
         ]), let total = values.volumeTotalCapacity else {
@@ -34,6 +35,7 @@ enum DiskHealthService {
             availableBytes: available,
             usedBytes: max(0, total64 - available),
             fileSystem: kind,
+            immediatelyFreeBytes: values.volumeAvailableCapacity.map(Int64.init),
             volumeName: values.volumeName ?? url.path
         )
     }

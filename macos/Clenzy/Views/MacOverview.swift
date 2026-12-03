@@ -6,6 +6,10 @@ struct MacOverview: View {
     @ObservedObject var model: MainViewModel
     let close: () -> Void
     @State private var showAdvanced = false
+    @State private var showToolSearch = false
+    @State private var toolSearch = ""
+    @State private var fileSearch = ""
+    @FocusState private var toolSearchFocused: Bool
     @State private var selectedTool: String?
     @State private var findings: [StorageFinding] = []
     @State private var scanning = false
@@ -13,7 +17,9 @@ struct MacOverview: View {
     @State private var scanMessage = ""
     @State private var selectedFiles = Set<String>()
     @State private var confirmTrash = false
-    @State private var lastMoves: [TrashRecord] = []
+
+    @State private var showRestoreHistory = false
+    @State private var expandedApps = Set<String>()
     @State private var trashMessage = ""
     @State private var securityResults: [(String, String)] = []
 
@@ -24,6 +30,9 @@ struct MacOverview: View {
     @State private var readyBytes = (UserDefaults.standard.object(forKey: "overview.cleanupReadyBytes") as? NSNumber)?.int64Value
     @State private var measuredAt = UserDefaults.standard.object(forKey: "overview.cleanupReadyDate") as? Date
     @State private var blockedCleanup = UserDefaults.standard.integer(forKey: "overview.cleanupBlocked")
+    @State private var showingPlan = false
+    @State private var planAvailable = false
+    @State private var planError = ""
     @State private var reviewing = false
     @State private var orderByLastUse = false
     @State private var mapFolder: URL?
@@ -72,9 +81,9 @@ struct MacOverview: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(selectedTool == "Similar photos" ? "Similar photos" : showAdvanced ? "Advanced tools" : "Your Mac overview")
+                    Text(isGroupedReview ? (selectedTool ?? "Advanced tools") : showAdvanced ? "Advanced tools" : "Your Mac overview")
                         .font(.system(size: 27, weight: .semibold, design: .rounded))
-                    if selectedTool != "Similar photos" {
+                    if !isGroupedReview {
                         Text(showAdvanced ? "Storage, maintenance and protection tools." : "Storage, cleanup and system activity.")
                             .foregroundStyle(OpsTheme.secondary)
                     }
@@ -83,16 +92,47 @@ struct MacOverview: View {
                 if showAdvanced {
                     Button("Overview") { selectedTool = nil; showAdvanced = false }
                 } else {
-                    Button("Advanced tools") { showAdvanced = true }
+                    Button("Advanced tools") { showingPlan = false; showAdvanced = true }
                 }
+                Button {
+                    showToolSearch.toggle()
+                    toolSearchFocused = showToolSearch
+                } label: { Label("Find a tool", systemImage: "magnifyingglass") }
+                    .keyboardShortcut("k", modifiers: .command)
                 Button("Home") { close() }.keyboardShortcut(.cancelAction)
             }
-            if let selectedTool {
+            if showToolSearch {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Find a tool", text: $toolSearch).focused($toolSearchFocused)
+                    let matches = tools.filter { toolSearch.isEmpty || $0.0.localizedCaseInsensitiveContains(toolSearch) }
+                    if matches.isEmpty { Text("No matching tools").foregroundStyle(OpsTheme.secondary) }
+                    ForEach(Array(matches.prefix(6)), id: \.0) { tool in
+                        Button {
+                            showToolSearch = false
+                            showAdvanced = true
+                            selectedTool = tool.0
+                            mapFolder = nil
+                            scan(tool.0)
+                        } label: { Label(tool.0, systemImage: tool.1) }
+                    }
+                }.modifier(GlassCard())
+            }
+            if showingPlan {
+                ScanDetailsView(model: model, overviewPlan: true, optionalFindings: summaries,
+                                leave: { showingPlan = false }, startCleanup: close, openFinding: { name in
+                    showingPlan = false
+                    showAdvanced = true
+                    selectedTool = name
+                    scan(name)
+                })
+            } else if let selectedTool {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
                         Button("← Advanced tools") { self.selectedTool = nil; mapFolder = nil; pendingEviction = nil; confirmTrash = false }
                         if ["App uninstaller", "Large files", "Photos & videos"].contains(selectedTool) {
                             Toggle("Oldest use first", isOn: $orderByLastUse).toggleStyle(.checkbox)
+                            TextField("Filter by name, type or folder", text: $fileSearch)
+                                .textFieldStyle(.roundedBorder).frame(maxWidth: 245)
                         }
                         if selectedTool == "Storage map", let folder = mapFolder {
                             Button("Top folders") { mapFolder = nil; scan("Storage map") }
@@ -101,7 +141,7 @@ struct MacOverview: View {
                         Spacer()
                         if !MacUtilities.names.contains(selectedTool) { Button(scanning ? "Scanning…" : "Scan again") { scan(selectedTool) }.disabled(scanning) }
                     }
-                    if selectedTool == "Similar photos" {
+                    if isGroupedReview {
                         similarPhotoSummary
                     } else {
                     HStack(spacing: 14) {
@@ -131,26 +171,17 @@ struct MacOverview: View {
                         }
                     }
                     if MacUtilities.names.contains(selectedTool) { MacUtilities(tool: selectedTool, memory: model.memory).id(selectedTool) } else {
-                    if selectedTool == "Storage map", !findings.isEmpty {
-                        GeometryReader { geometry in
-                            let total = findings.reduce(0.0) { $0 + Double($1.bytes) }
-                            HStack(spacing: 0) {
-                                ForEach(Array(findings.prefix(12).enumerated()), id: \.element.id) { index, item in
-                                    Rectangle().fill([OpsTheme.mint, Color.cyan, .purple, .orange, .pink][index % 5])
-                                        .frame(width: total > 0 ? geometry.size.width * Double(item.bytes) / total : 0)
-                                        .help(item.url.lastPathComponent + " · " + ByteFormat.string(from: item.bytes))
-                                }
-                            }.clipShape(Capsule())
-                        }.frame(height: 14)
+                    if selectedTool == "Storage map" || selectedTool == "System data" {
+                        storageBlocks
                     }
-                    if selectedTool == "Similar photos" {
+                    if isGroupedReview {
                         similarPhotoResults
                     } else {
                     ScrollView {
                         LazyVStack(spacing: 10) {
-                            ForEach(orderedFindings) { finding in
+                            ForEach(visibleFindings) { finding in
                                 HStack(spacing: 14) {
-                                    if ["Large files", "Duplicates", "App uninstaller", "Privacy"].contains(selectedTool) {
+                                    if ["Large files", "Photos & videos", "Duplicates", "App uninstaller", "Privacy"].contains(selectedTool) {
                                         Toggle("Select \(finding.url.lastPathComponent)", isOn: Binding(
                                             get: { selectedFiles.contains(finding.id) },
                                             set: { selected in
@@ -171,6 +202,13 @@ struct MacOverview: View {
                                     }
                                     Spacer()
                                     Text(ByteFormat.string(from: finding.bytes)).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(toolColor(selectedTool))
+                                    if selectedTool == "App uninstaller", finding.owner == nil,
+                                       let identifier = Bundle(url: finding.url)?.bundleIdentifier,
+                                       findings.contains(where: { $0.owner == identifier }) {
+                                        Button(expandedApps.contains(finding.id) ? "Hide app data" : "Review app data") {
+                                            if !expandedApps.insert(finding.id).inserted { expandedApps.remove(finding.id) }
+                                        }
+                                    }
                                     if selectedTool == "Storage map", finding.isFolder {
                                         Button("Explore") { mapFolder = finding.url; scan("Storage map") }
                                     }
@@ -183,19 +221,18 @@ struct MacOverview: View {
                         }.padding(.vertical, 2)
                     }
                     }
-                    if ["Large files", "Duplicates", "Similar photos", "App uninstaller", "Privacy"].contains(selectedTool) {
+                    if ["Large files", "Photos & videos", "Duplicates", "Similar photos", "App uninstaller", "Privacy"].contains(selectedTool) {
                         HStack {
                             Text(trashMessage.isEmpty ? selectionSummary : trashMessage)
                                 .font(.caption).foregroundStyle(OpsTheme.secondary)
                             Spacer()
-                            if !lastMoves.isEmpty {
-                                Button("Restore trashed items") { restoreLastMove() }
-                            }
+                            Button("Recently removed") { showRestoreHistory.toggle() }
                             Button("Move selected to Trash") { confirmTrash = true }
                                 .disabled(selectedFiles.isEmpty || scanning)
                         }
                     }
                 }
+                if showRestoreHistory { RecentlyRemovedView() }
                 if let url = pendingEviction {
                     HStack {
                         Text("Remove the local download of " + url.lastPathComponent + "? The cloud provider manages the online copy.")
@@ -260,10 +297,12 @@ struct MacOverview: View {
                                 Text(readyBytes.map { $0 == 0 && blockedCleanup > 0 ? "Cleanup scan limited" : ByteFormat.string(from: $0) + " ready to free" } ?? "Measure available cleanup").font(.title2.bold())
                                 if let measuredAt { Text("Cleanup measured " + measuredAt.formatted()).font(.caption).foregroundStyle(OpsTheme.secondary) }
                                 if blockedCleanup > 0 {
-                                    Text("\(blockedCleanup) cleanup groups skipped or unavailable. Open View details on Home.")
+                                    Text("\(blockedCleanup) cleanup groups skipped or unavailable. See the scan plan for details.")
                                         .font(.caption).foregroundStyle(OpsTheme.secondary)
                                 }
                                 Button(reviewing ? "Measuring Mac…" : "Scan Mac overview") { reviewMac() }.disabled(reviewing)
+                                if planAvailable { Button("Open scan plan") { showingPlan = true } }
+                                if !planError.isEmpty { Text(planError).font(.caption) }
                                 Text("Overview scans include Apple, vendor and Homebrew update checks.").font(.caption2).foregroundStyle(OpsTheme.secondary)
                             }
                             Spacer()
@@ -273,6 +312,12 @@ struct MacOverview: View {
                                     Text(ByteCountFormatter.string(fromByteCount: disk.availableBytes, countStyle: .decimal) + " available").font(.title3.bold())
                                     Text("of " + ByteCountFormatter.string(fromByteCount: disk.totalBytes, countStyle: .decimal)).font(.caption).foregroundStyle(OpsTheme.secondary)
                                     Text(ByteCountFormatter.string(fromByteCount: disk.usedBytes, countStyle: .decimal) + " used · " + (readyBytes.map { ByteFormat.string(from: $0) } ?? "Unmeasured") + " reclaimable").font(.caption)
+                                    if let free = disk.immediatelyFreeBytes {
+                                        Text(disk.fileSystem + " · " + ByteCountFormatter.string(fromByteCount: free, countStyle: .decimal) + " free now")
+                                            .font(.caption).foregroundStyle(OpsTheme.secondary)
+                                        Text(ByteCountFormatter.string(fromByteCount: max(0, disk.availableBytes - free), countStyle: .decimal) + " additionally available for important use")
+                                            .font(.caption2).foregroundStyle(OpsTheme.secondary)
+                                    }
                                     GeometryReader { bar in
                                         let total = Double(max(1, disk.totalBytes))
                                         let used = max(0, min(disk.totalBytes, disk.usedBytes))
@@ -302,10 +347,25 @@ struct MacOverview: View {
         .foregroundStyle(OpsTheme.text)
         .tint(OpsTheme.mint)
         .onAppear {
-            loadTrashHistory()
+
             if measuredAt == nil && !reviewing { reviewMac(headlineOnly: true) }
         }
     }
+    private var visibleFindings: [StorageFinding] {
+        let rows = orderedFindings
+        guard selectedTool == "App uninstaller" else {
+            return rows.filter { fileSearch.isEmpty || $0.id.localizedCaseInsensitiveContains(fileSearch) }
+        }
+        let children = Dictionary(grouping: rows.filter { $0.owner != nil }, by: { $0.owner! })
+        return rows.filter { $0.owner == nil }.flatMap { app -> [StorageFinding] in
+            let support = Bundle(url: app.url)?.bundleIdentifier.flatMap { children[$0] } ?? []
+            let matches = fileSearch.isEmpty || app.id.localizedCaseInsensitiveContains(fileSearch)
+            if matches { return [app] + (expandedApps.contains(app.id) ? support : []) }
+            let hits = support.filter { $0.id.localizedCaseInsensitiveContains(fileSearch) }
+            return hits.isEmpty ? [] : [app] + hits
+        }
+    }
+
     private var orderedFindings: [StorageFinding] {
         guard orderByLastUse, ["App uninstaller", "Large files", "Photos & videos"].contains(selectedTool) else { return findings }
         return findings.sorted {
@@ -340,7 +400,8 @@ struct MacOverview: View {
         reviewing = true
         let exclusions = settings.preferences.excludedPaths
         Task {
-            let cleanup = try? await model.overviewCleanup()
+            let cleanup = try? await model.overviewCleanup(fullPlan: !headlineOnly)
+            if !headlineOnly { planAvailable = cleanup != nil; planError = cleanup == nil ? "Cleanup measurement unavailable. Try scanning again." : "" }
             readyBytes = cleanup?.bytes
             blockedCleanup = cleanup?.blocked ?? 0
             UserDefaults.standard.set(blockedCleanup, forKey: "overview.cleanupBlocked")
@@ -363,6 +424,7 @@ struct MacOverview: View {
                 remember(name)
             }
             await updateCheck
+            if planAvailable && selectedTool == nil && !showAdvanced { showingPlan = true }
             UserDefaults.standard.set(summaries, forKey: "overview.summaries")
             reviewing = false
         }
@@ -414,24 +476,61 @@ struct MacOverview: View {
         }
     }
 
+    private var storageBlocks: some View {
+        let largest = Array(findings.filter { $0.bytes > 0 }.prefix(8))
+        let total = findings.reduce(0.0) { $0 + Double($1.bytes) }
+        let shown = largest.reduce(0.0) { $0 + Double($1.bytes) }
+        return GeometryReader { layout in
+            if total > 0 {
+                HStack(spacing: 0) {
+                    ForEach(Array(largest.enumerated()), id: \.element.id) { index, item in
+                        let width = layout.size.width * Double(item.bytes) / total
+                        Button {
+                            if item.isFolder { selectedTool = "Storage map"; mapFolder = item.url; scan("Storage map") }
+                            else { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                        } label: {
+                            ZStack {
+                                [OpsTheme.sage, OpsTheme.sky, OpsTheme.lilac, OpsTheme.sand][index % 4]
+                                if width >= 72 {
+                                    VStack(spacing: 4) {
+                                        Text(item.url.lastPathComponent).font(.caption.bold()).lineLimit(1)
+                                        Text(ByteFormat.string(from: item.bytes)).font(.caption2)
+                                    }.padding(4).foregroundStyle(.black)
+                                }
+                            }.frame(width: width)
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(item.url.lastPathComponent + " · " + ByteFormat.string(from: item.bytes))
+                            .help(item.url.path + " · " + ByteFormat.string(from: item.bytes))
+                    }
+                    if shown < total {
+                        OpsTheme.cardStroke.help("Remaining measured items")
+                    }
+                }.clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+        }.frame(height: total > 0 ? 72 : 0)
+    }
+
+    private var isGroupedReview: Bool { selectedTool == "Similar photos" || selectedTool == "Duplicates" }
+
     private var photoGroups: [[StorageFinding]] {
         PhotoSimilarity.reviewGroups(findings)
     }
 
     private var selectionSummary: String {
         let count = "\(selectedFiles.count) selected"
-        guard selectedTool == "Similar photos", !selectedFiles.isEmpty else { return count }
+        guard isGroupedReview, !selectedFiles.isEmpty else { return count }
         let bytes = findings.filter { selectedFiles.contains($0.id) }.reduce(Int64(0)) { $0 + $1.bytes }
         return count + " · " + ByteFormat.string(from: bytes)
     }
 
     private var similarPhotoSummary: some View {
         HStack(spacing: 16) {
-            Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(OpsTheme.lilac)
+            Image(systemName: selectedTool == "Duplicates" ? "square.on.square" : "photo.on.rectangle")
+                .font(.title2).foregroundStyle(OpsTheme.lilac)
             VStack(alignment: .leading, spacing: 4) {
-                Text(scanning ? "Finding similar photos…" : photoGroups.isEmpty ? "No similar groups to review" : "\(photoGroups.count) groups to review")
+                Text(scanning ? "Finding matches…" : photoGroups.isEmpty ? "No matching groups to review" : "\(photoGroups.count) groups to review")
                     .font(.headline)
-                Text(photoGroups.isEmpty ? scanMessage : "Click photos to change the selection. Keep at least one per group.")
+                Text(photoGroups.isEmpty ? scanMessage : "Click items to change the selection. Keep at least one per group.")
                     .font(.caption).foregroundStyle(OpsTheme.secondary)
             }
             Spacer()
@@ -461,7 +560,7 @@ struct MacOverview: View {
         let selected = group.filter { selectedFiles.contains($0.id) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("\(group.count) similar photos").font(.headline)
+                Text("\(group.count) " + (selectedTool == "Duplicates" ? "identical files" : "similar photos")).font(.headline)
                 Spacer()
                 if !selected.isEmpty {
                     Text("\(selected.count) selected · " + ByteFormat.string(from: selected.reduce(Int64(0)) { $0 + $1.bytes }))
@@ -478,7 +577,15 @@ struct MacOverview: View {
                                 if isSelected { selectedFiles.remove(photo.id) } else { selectedFiles.insert(photo.id) }
                                 trashMessage = ""
                             } label: {
-                                PhotoThumbnail(url: photo.url)
+                                Group {
+                                    if selectedTool == "Duplicates" {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: photo.url.path))
+                                            .resizable().frame(width: 42, height: 42)
+                                            .frame(width: 156, height: 112)
+                                    } else {
+                                        PhotoThumbnail(url: photo.url)
+                                    }
+                                }
                                     .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
                                     .clipShape(RoundedRectangle(cornerRadius: 9))
                                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isSelected ? OpsTheme.lilac : OpsTheme.cardStroke, lineWidth: isSelected ? 2 : 1))
@@ -502,6 +609,7 @@ struct MacOverview: View {
                             }.font(.caption.weight(.semibold))
                             Text(photo.url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(photo.url.path)
                             Text(ByteFormat.string(from: photo.bytes)).foregroundStyle(OpsTheme.secondary)
+                            if photo.pixelWidth > 0 { Text("\(photo.pixelWidth) × \(photo.pixelHeight)").foregroundStyle(OpsTheme.secondary) }
                             Text(photo.lastOpenedText).lineLimit(1).foregroundStyle(OpsTheme.secondary)
                         }.font(.caption).frame(width: 156, alignment: .leading)
                     }
@@ -534,6 +642,7 @@ struct MacOverview: View {
                 return
             }
         }
+        let batch = RemovalBatch(title: selectedTool ?? "Advanced tools")
         var moved: [TrashRecord] = []
         var failures = 0
         for item in selected {
@@ -570,52 +679,14 @@ struct MacOverview: View {
                     continue
                 }
                 }
-                var destination: NSURL?
-                try FileManager.default.trashItem(at: item.url, resultingItemURL: &destination)
-                guard let destination = destination as URL? else { failures += 1; continue }
-                moved.append(TrashRecord(original: item.url, trashed: destination))
+                moved.append(try RemovalHistory.shared.move(item.url, batch: batch))
             } catch { failures += 1 }
         }
-        lastMoves.append(contentsOf: moved)
+
         let movedPaths = Set(moved.map { $0.original.path })
         findings.removeAll { movedPaths.contains($0.id) }
         selectedFiles.subtract(movedPaths)
         trashMessage = "\(moved.count) moved to Trash" + (failures > 0 ? " · \(failures) skipped or failed" : "")
-        saveTrashHistory()
-    }
-
-    private func restoreLastMove() {
-        var remaining: [TrashRecord] = []
-        for record in lastMoves {
-            do {
-                guard !FileManager.default.fileExists(atPath: record.original.path) else { remaining.append(record); continue }
-                try FileManager.default.moveItem(at: record.trashed, to: record.original)
-            } catch { remaining.append(record) }
-        }
-        let restored = lastMoves.count - remaining.count
-        lastMoves = remaining
-        trashMessage = "\(restored) restored" + (remaining.isEmpty ? "" : " · \(remaining.count) could not be restored")
-        saveTrashHistory()
-    }
-
-    private var trashHistoryURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Clenzy", isDirectory: true).appendingPathComponent("trash-history.json")
-    }
-
-    private func saveTrashHistory() {
-        do {
-            try FileManager.default.createDirectory(at: trashHistoryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(lastMoves).write(to: trashHistoryURL, options: .atomic)
-        } catch {
-            trashMessage = "Could not save restore history: " + error.localizedDescription
-        }
-    }
-
-    private func loadTrashHistory() {
-        guard let data = try? Data(contentsOf: trashHistoryURL),
-              let records = try? JSONDecoder().decode([TrashRecord].self, from: data) else { return }
-        lastMoves = records
     }
 
     private func toolColor(_ name: String) -> Color {
@@ -635,6 +706,7 @@ struct MacOverview: View {
 
     private func scan(_ name: String) {
         scanID = UUID()
+        fileSearch = ""
         scanning = false
         findings = []
         pendingEviction = nil
@@ -681,12 +753,6 @@ struct MacOverview: View {
         }
     }
 }
-
-private struct TrashRecord: Codable {
-    let original: URL
-    let trashed: URL
-}
-
 
 private struct PhotoThumbnail: View {
     let url: URL

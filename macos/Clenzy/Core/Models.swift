@@ -21,6 +21,26 @@ enum ModuleStatus: Equatable, Sendable {
     case skipped(String)
 }
 
+struct ReviewedFile: Equatable, Sendable {
+    let path: String
+    let inode: UInt64
+    let device: Int32
+    let bytes: Int64
+    let modifiedSeconds: Int
+    let modifiedNanoseconds: Int
+
+    init?(_ path: String) {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        self.path = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        inode = info.st_ino
+        device = info.st_dev
+        bytes = info.st_size
+        modifiedSeconds = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+    }
+}
+
 struct ModuleEstimate: Equatable, Sendable, Identifiable {
     let id: String
     let title: String
@@ -29,6 +49,10 @@ struct ModuleEstimate: Equatable, Sendable, Identifiable {
     let byteCount: Int64
     /// A short sample for the details view. The cleaner re-walks the folder at delete time, so this list is not the deletion set.
     let samplePaths: [String]
+
+    var recentBytes: Int64 = 0
+    var sourcePath: String? = nil
+    var reviewedFiles: [ReviewedFile] = []
 
     var isActionable: Bool {
         if case .ready = status { return fileCount > 0 || byteCount > 0 }
@@ -57,6 +81,12 @@ struct SessionRecord: Codable, Equatable, Sendable, Identifiable {
     let deletedBytes: Int64
     let skippedCount: Int
     let errors: [String]
+    var removalBatch: RemovalBatch? = nil
+    var observedFreeDelta: Int64? = nil
+    var amountLabel: String {
+        if removalBatch != nil { return dryRun ? "Would move to Trash" : "Moved to Trash" }
+        return dryRun ? "Would remove" : "Removed"
+    }
     let duration: TimeInterval
 }
 
@@ -66,6 +96,17 @@ struct ScanContext: Sendable {
     var exclusions: [String]
     var dryRun: Bool
     var mode: CleanMode
+
+    var removalBatch: RemovalBatch? = nil
+    var reviewedFiles: [String: ReviewedFile]? = nil
+    func permitsReviewedFile(_ url: URL, opened: stat) -> Bool {
+        guard let reviewedFiles else { return true }
+        let key = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard let snapshot = reviewedFiles[key] else { return false }
+        return snapshot.inode == opened.st_ino && snapshot.device == opened.st_dev
+            && snapshot.bytes == opened.st_size && snapshot.modifiedSeconds == opened.st_mtimespec.tv_sec
+            && snapshot.modifiedNanoseconds == opened.st_mtimespec.tv_nsec
+    }
 
     func isExcluded(_ path: String) -> Bool {
         Self.isExcluded(path, exclusions: exclusions)
@@ -109,6 +150,9 @@ struct CleanRequest: Sendable {
     /// Manual Clean includes permanent Trash deletion; login cleaning never sets this.
     var emptyTrashConfirmed: Bool
     var includeThumbnails = true
+    var removalBatch: RemovalBatch? = nil
+    var reviewedFiles: [String: ReviewedFile]? = nil
+    var selectedModuleIDs: Set<String>? = nil
 }
 
 struct EnabledCategories: Codable, Equatable, Sendable {

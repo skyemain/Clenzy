@@ -57,7 +57,7 @@ enum SafariCleaner {
             totals.blocked = totals.blocked || stats.accessDenied
             totals.fileCount += stats.fileCount
             totals.byteCount += stats.byteCount
-            for path in stats.samplePaths where totals.samplePaths.count < 20 {
+            for path in stats.samplePaths where totals.samplePaths.count < DirectoryWalker.sampleLimit {
                 totals.samplePaths.append(path)
             }
         }

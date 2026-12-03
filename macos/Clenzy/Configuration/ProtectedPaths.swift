@@ -36,7 +36,10 @@ enum ProtectedPaths {
     static let systemCacheRelativeRoots = [
         "Library/Caches/com.apple.helpd",
         "Library/Caches/com.apple.parsecd",
-        "Library/Caches/com.apple.touristd"
+        "Library/Caches/com.apple.touristd",
+        "Library/Caches/Homebrew/downloads",
+        "Library/Caches/pip/http-v2",
+        "Library/Caches/pip/wheels"
     ]
 
     /// Relative to the home directory. These trees are refused as approved roots.
@@ -116,7 +119,7 @@ enum ProtectedPaths {
     }
 
     private static func isSpecificCache(_ path: String, home: URL, prefix: String) -> Bool {
-        let root = standardized(home.appendingPathComponent(prefix))
+        let root = standardized(home) + "/" + prefix
         return path == root || path.hasPrefix(root + "/")
     }
 

@@ -163,15 +163,14 @@ struct BrowserTraceStore: Identifiable {
             file.resolvingSymlinksInPath().path == file.path && !ScanContext.isExcluded(file.path, exclusions: exclusions) &&
             (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
         }) else { throw CocoaError(.fileWriteNoPermission) }
-        var moved: [(URL, URL)] = []
+        let batch = RemovalBatch(title: label)
+        var moved: [TrashRecord] = []
         do {
             for file in files {
-                var destination: NSURL?
-                try fm.trashItem(at: file, resultingItemURL: &destination)
-                if let destination = destination as URL? { moved.append((file, destination)) }
+                moved.append(try RemovalHistory.shared.move(file, batch: batch))
             }
         } catch {
-            for (original, trashed) in moved.reversed() { try fm.moveItem(at: trashed, to: original) }
+            for record in moved.reversed() { try RemovalHistory.shared.restore(record) }
             throw error
         }
     }

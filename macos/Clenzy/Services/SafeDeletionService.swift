@@ -39,7 +39,7 @@ struct SafeDeletionService: Sendable {
             return outcome
         }
 
-        guard !context.dryRun else {
+        guard !context.dryRun || context.reviewedFiles != nil else {
             let stats = DirectoryWalker.collect(
                 root: resolvedRoot,
                 minimumAge: minimumAge,
@@ -102,7 +102,7 @@ struct SafeDeletionService: Sendable {
                 outcome.errors.append("Cancelled. Files already removed were not restored.")
                 break
             }
-            if context.dryRun {
+            if context.dryRun && context.reviewedFiles == nil {
                 let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
                 outcome.deletedCount += 1
                 outcome.deletedBytes += Int64(size)
@@ -178,6 +178,14 @@ struct SafeDeletionService: Sendable {
             if modified > minimumAge { return .skipped }
         }
         let bytes = Int64(opened.st_size)
+        guard context.permitsReviewedFile(url, opened: opened) else { return .skipped }
+        if context.dryRun { return .deleted(bytes) }
+        if let batch = context.removalBatch {
+            do {
+                try RemovalHistory.shared.move(url, batch: batch)
+                return .deleted(Int64(opened.st_size))
+            } catch { return .failed("Could not move " + url.lastPathComponent + " to Trash: " + error.localizedDescription) }
+        }
         guard unlink(path) == 0 else {
             return .failed("Could not remove \(url.lastPathComponent).")
         }

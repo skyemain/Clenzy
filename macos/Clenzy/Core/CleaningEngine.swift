@@ -23,25 +23,35 @@ actor CleaningEngine {
         self.applications = applications
     }
 
-    func scan(_ request: CleanRequest, includeCacheInventory: Bool = false) async throws -> [ModuleEstimate] {
+    func scan(_ request: CleanRequest, includeCacheInventory: Bool = false, reviewFiles: Bool = false) async throws -> [ModuleEstimate] {
         try begin()
         defer { running = false }
-        let found = await estimates(for: request)
+        let found = await DirectoryWalker.$sampleLimit.withValue(reviewFiles ? Int.max : 20) {
+            await estimates(for: request)
+        }.map { estimate in
+            var result = estimate
+            if reviewFiles && estimate.id != "trash" {
+                result.reviewedFiles = estimate.samplePaths.compactMap(ReviewedFile.init)
+            }
+            return result
+        }
         guard includeCacheInventory else { return found }
-        return found + SystemCleaners.additionalCacheInventory(context(request))
+        let context = context(request)
+        return found + SystemCleaners.additionalCacheInventory(context) + SystemCleaners.additionalStorageInventory(context)
     }
 
     func clean(_ request: CleanRequest) async throws -> CleanRunResult {
         try begin()
         defer { running = false }
         let started = clock()
+        let freeBefore = DiskHealthService.snapshot(at: locations.home)?.immediatelyFreeBytes
         var request = request
         if request.mode == .login {
             request.categories = request.categories.forLogin()
             request.allowBrowserQuit = false
             request.emptyTrashConfirmed = false
         }
-        let found = await estimates(for: request)
+        let found = await estimates(for: request).filter { request.selectedModuleIDs?.contains($0.id) ?? true }
         var reports: [ModuleCleanupReport] = []
         var cancelled = false
         let cancel = { cancelled }
@@ -58,6 +68,7 @@ actor CleaningEngine {
         }
 
         let finished = clock()
+        let freeAfter = DiskHealthService.snapshot(at: locations.home)?.immediatelyFreeBytes
         let record = SessionRecord(
             id: UUID(),
             startedAt: started,
@@ -71,6 +82,8 @@ actor CleaningEngine {
             deletedBytes: reports.reduce(0) { $0 + $1.cleanup.deletedBytes },
             skippedCount: reports.reduce(0) { $0 + $1.cleanup.skippedCount },
             errors: reports.flatMap(\.cleanup.errors).prefix(50).map { $0 },
+            removalBatch: request.removalBatch,
+            observedFreeDelta: freeBefore.flatMap { before in freeAfter.map { $0 - before } },
             duration: finished.timeIntervalSince(started)
         )
         return CleanRunResult(modules: reports, record: record)
@@ -82,7 +95,7 @@ actor CleaningEngine {
     }
 
     private func context(_ request: CleanRequest) -> ScanContext {
-        ScanContext(locations: locations, now: clock(), exclusions: request.exclusions, dryRun: request.dryRun, mode: request.mode)
+        ScanContext(locations: locations, now: clock(), exclusions: request.exclusions, dryRun: request.dryRun, mode: request.mode, removalBatch: request.removalBatch, reviewedFiles: request.reviewedFiles)
     }
 
     private func estimates(for request: CleanRequest) async -> [ModuleEstimate] {

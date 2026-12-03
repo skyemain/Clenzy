@@ -39,7 +39,7 @@ enum ChromiumCacheCleaner {
             let stats = DirectoryWalker.collect(root: root, minimumAge: nil, exclusions: context.exclusions, fileManager: FileManager())
             count += stats.fileCount
             bytes += stats.byteCount
-            for path in stats.samplePaths where sample.count < 20 {
+            for path in stats.samplePaths where sample.count < DirectoryWalker.sampleLimit {
                 sample.append(path)
             }
         }

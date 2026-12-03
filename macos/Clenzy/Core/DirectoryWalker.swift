@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 
 struct WalkStats: Equatable, Sendable {
+    var recentBytes: Int64 = 0
     var accessDenied = false
     var fileCount: Int = 0
     var byteCount: Int64 = 0
@@ -11,7 +12,7 @@ struct WalkStats: Equatable, Sendable {
 }
 
 enum DirectoryWalker {
-    private static let sampleLimit = 20
+    @TaskLocal static var sampleLimit = 20
 
     static func collect(root: URL, minimumAge: Date?, exclusions: [String], fileManager: FileManager, includeHidden: Bool = false) -> WalkStats {
         files(root: root, minimumAge: minimumAge, exclusions: exclusions, fileManager: fileManager, keepURLs: false, includeHidden: includeHidden)
@@ -19,6 +20,7 @@ enum DirectoryWalker {
 
     static func files(root: URL, minimumAge: Date?, exclusions: [String], fileManager: FileManager, keepURLs: Bool = true, includeHidden: Bool = false, skipPackages: Bool = false) -> WalkStats {
         var stats = WalkStats()
+        if ScanContext.isExcluded(root.path, exclusions: exclusions) { return stats }
         if isUnreadable(root) {
             stats.accessDenied = true
             return stats
@@ -47,6 +49,11 @@ enum DirectoryWalker {
         }
         let contextExclusions = exclusions
         for case let url as URL in enumerator {
+            if ScanContext.isExcluded(url.path, exclusions: contextExclusions) {
+                enumerator.skipDescendants()
+                stats.skippedCount += 1
+                continue
+            }
             let values = try? url.resourceValues(forKeys: Set(keys))
             if values?.isSymbolicLink == true {
                 enumerator.skipDescendants()
@@ -60,15 +67,12 @@ enum DirectoryWalker {
             }
             if let minimumAge {
                 guard let modified = values?.contentModificationDate, modified <= minimumAge else {
+                    if values?.contentModificationDate != nil { stats.recentBytes += Int64(values?.fileSize ?? 0) }
                     stats.skippedCount += 1
                     continue
                 }
             }
             let path = url.path
-            if ScanContext.isExcluded(path, exclusions: contextExclusions) {
-                stats.skippedCount += 1
-                continue
-            }
             stats.fileCount += 1
             stats.byteCount += Int64(values?.fileSize ?? 0)
             if stats.samplePaths.count < sampleLimit {

@@ -233,10 +233,10 @@ final class MainViewModel: ObservableObject {
         runTask = Task { await run(mode: .manual, fromReview: false) }
     }
 
-    func cleanFromReview() {
+    func cleanFromReview(selectedModuleIDs: Set<String>? = nil, reviewedFiles: [ReviewedFile]? = nil, emptyTrash: Bool = false) {
         guard !freeingMemory, phase == .idle || phase == .completed else { return }
         showDetails = false
-        runTask = Task { await run(mode: .manual, fromReview: true) }
+        runTask = Task { await run(mode: .manual, fromReview: true, selectedModuleIDs: selectedModuleIDs, reviewedFiles: reviewedFiles, emptyTrash: emptyTrash) }
     }
 
     func cancel() {
@@ -257,10 +257,11 @@ final class MainViewModel: ObservableObject {
         health = snapshot
     }
 
-    func overviewCleanup() async throws -> (bytes: Int64, blocked: Int) {
+    func overviewCleanup(fullPlan: Bool = false) async throws -> (bytes: Int64, blocked: Int) {
         let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false)
-        let estimates = try await engine.scan(request)
-        let bytes = estimates.filter { $0.status == .ready }.reduce(Int64(0)) { $0 + $1.byteCount }
+        let estimates = try await engine.scan(request, includeCacheInventory: fullPlan, reviewFiles: fullPlan)
+        if fullPlan { self.estimates = estimates; reviewingBrowsers = false }
+        let bytes = estimates.filter { $0.status == .ready && $0.id != "trash" }.reduce(Int64(0)) { $0 + $1.byteCount }
         let blocked = estimates.filter {
             if case .unavailable = $0.status { return true }
             if case .skipped = $0.status { return true }
@@ -272,7 +273,7 @@ final class MainViewModel: ObservableObject {
     func preview(browsersOnly: Bool = false) async {
         let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false, browsersOnly: browsersOnly)
         do {
-            estimates = try await engine.scan(request, includeCacheInventory: !browsersOnly)
+            estimates = try await engine.scan(request, includeCacheInventory: !browsersOnly, reviewFiles: true)
             reviewingBrowsers = browsersOnly
             showDetails = true
         } catch CleanEngineError.alreadyRunning {
@@ -310,7 +311,7 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    private func run(mode: CleanMode, fromReview: Bool) async {
+    private func run(mode: CleanMode, fromReview: Bool, selectedModuleIDs: Set<String>? = nil, reviewedFiles: [ReviewedFile]? = nil, emptyTrash: Bool = false) async {
         errorMessage = ""
         cancelRequested = false
         if mode == .manual && settings.preferences.reviewBeforeCleaning && !fromReview {
@@ -320,7 +321,14 @@ final class MainViewModel: ObservableObject {
         phase = .working
         statusText = "Cleaning"
         let allowQuit = mode == .manual && !settings.preferences.dryRun
-        let request = makeRequest(mode: mode, emptyTrashConfirmed: mode == .manual, allowBrowserQuit: allowQuit, browsersOnly: fromReview && reviewingBrowsers)
+        var request = makeRequest(mode: mode, emptyTrashConfirmed: mode == .manual && emptyTrash,
+                                  allowBrowserQuit: allowQuit, browsersOnly: fromReview && reviewingBrowsers)
+        request.categories.emptyTrash = emptyTrash && mode == .manual
+        if !emptyTrash && UserDefaults.standard.object(forKey: "moveCleanupToTrash") as? Bool != false {
+            request.removalBatch = RemovalBatch(title: mode == .login ? "Login cleanup" : fromReview ? "Reviewed cleanup" : "Quick Clean")
+        }
+        request.selectedModuleIDs = selectedModuleIDs
+        request.reviewedFiles = reviewedFiles.map { Dictionary($0.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first }) }
         do {
             let outcome = try await engine.clean(request)
             result = outcome
@@ -329,7 +337,7 @@ final class MainViewModel: ObservableObject {
             apply(outcome, browsersOnly: fromReview && reviewingBrowsers)
             phase = .completed
             statusText = outcome.completionTitle
-            recoveredText = (outcome.record.dryRun ? "Would recover: " : "Recovered space: ") + ByteFormat.string(from: outcome.record.deletedBytes)
+            recoveredText = (outcome.record.amountLabel + ": ") + ByteFormat.string(from: outcome.record.deletedBytes)
             refreshLastCleaned()
         } catch CleanEngineError.alreadyRunning {
             phase = .failed
@@ -398,7 +406,7 @@ final class MainViewModel: ObservableObject {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         lastCleanedText = "Last cleaned: \(formatter.string(from: latest.finishedAt))"
-        recoveredText = "Recovered space: \(ByteFormat.string(from: latest.deletedBytes))"
+        recoveredText = latest.amountLabel + ": " + ByteFormat.string(from: latest.deletedBytes)
     }
 
     private static let placeholderRows = [

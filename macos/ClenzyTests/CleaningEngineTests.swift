@@ -3,6 +3,58 @@ import AppKit
 @testable import Clenzy
 
 final class CleaningEngineTests: XCTestCase {
+    func testTrashRoundTripAndDestinationConflict() throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        let store = RemovalHistory(directory: fixture.root.appendingPathComponent("journal"))
+        let original = try fixture.write(relative: "photo-\(UUID()).png").resolvingSymlinksInPath()
+        let batch = RemovalBatch(title: "Test cleanup")
+        let moved = try store.move(original, batch: batch)
+        defer { try? FileManager.default.removeItem(at: moved.trashed) }
+        XCTAssertEqual(try store.load().first?.batch, batch)
+        try Data([2]).write(to: original)
+        XCTAssertThrowsError(try store.restore(moved))
+        XCTAssertEqual(try Data(contentsOf: original), Data([2]))
+        try FileManager.default.removeItem(at: original)
+        try store.restore(moved)
+        XCTAssertEqual(try Data(contentsOf: original).count, 32)
+        XCTAssertTrue(try store.load().isEmpty)
+    }
+
+    func testAgeAndReviewOnlyBytesStayOutsideEligibleTotal() async throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        _ = try fixture.write(relative: "Library/Caches/Homebrew/downloads/old", bytes: 8)
+        _ = try fixture.write(relative: "Library/Caches/Homebrew/downloads/recent", bytes: 17, age: -2)
+        _ = try fixture.write(relative: "Library/Caches/Homebrew/other", bytes: 23)
+        let request = CleanRequest(mode: .manual, dryRun: true, categories: EnabledCategories(), exclusions: [], allowBrowserQuit: false, emptyTrashConfirmed: false)
+        let rows = try await CleaningEngine(locations: fixture.locations).scan(request, includeCacheInventory: true, reviewFiles: true)
+        let downloads = try XCTUnwrap(rows.first { $0.sourcePath?.hasSuffix("/Homebrew/downloads") == true })
+        XCTAssertEqual(downloads.byteCount, 8)
+        XCTAssertEqual(downloads.recentBytes, 17)
+        XCTAssertEqual(rows.first { $0.id == "cache-inventory-Homebrew" }?.byteCount, 23)
+    }
+
+    func testReviewedCleanupRechecksIdentityAndIncludesFilesBeyondSample() async throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        let files = try (0..<25).map { try fixture.write(relative: "Library/Caches/com.apple.helpd/file-\($0)") }
+        let engine = CleaningEngine(locations: fixture.locations)
+        var request = CleanRequest(mode: .manual, dryRun: false, categories: EnabledCategories(), exclusions: [], allowBrowserQuit: false, emptyTrashConfirmed: false)
+        let scan = try await engine.scan(request, reviewFiles: true)
+        let cache = try XCTUnwrap(scan.first { $0.id == "user-cache-0" })
+        XCTAssertEqual(cache.reviewedFiles.count, 25)
+        request.selectedModuleIDs = [cache.id]
+        let selected = cache.reviewedFiles.filter { $0.path == ProtectedPaths.standardized(files[0]) || $0.path == ProtectedPaths.standardized(files[24]) }
+        request.reviewedFiles = Dictionary(uniqueKeysWithValues: selected.map { ($0.path, $0) })
+        try Data([1, 2, 3]).write(to: files[0], options: .atomic)
+        let result = try await engine.clean(request)
+        XCTAssertEqual(result.deletedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files[0].path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files[1].path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files[24].path))
+    }
+
     func testTrashRequiresConfirmationAndIncludesHiddenFilesWhenConfirmed() async throws {
         let fixture = try Fixture()
         defer { fixture.destroy() }
@@ -55,6 +107,19 @@ final class CleaningEngineTests: XCTestCase {
         } catch CleanEngineError.alreadyRunning {
         }
         _ = try await first.value
+    }
+
+    func testSelectedCleanupGroupsLeaveOtherEligibleFilesAlone() async throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        let cache = try fixture.write(relative: "Library/Caches/com.apple.helpd/file", bytes: 35)
+        let temporary = try fixture.write(relative: "old.tmp", bytes: 25, age: -172_800, in: fixture.temporary)
+        let request = CleanRequest(mode: .manual, dryRun: false, categories: EnabledCategories(), exclusions: [],
+                                   allowBrowserQuit: false, emptyTrashConfirmed: false, selectedModuleIDs: ["temp"])
+        let result = try await CleaningEngine(locations: fixture.locations).clean(request)
+        XCTAssertEqual(result.modules.map { $0.estimate.id }, ["temp"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: temporary.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
     }
 
     func testDiscoveredFilesAreNotDoubleCountedAcrossBrowsers() async throws {
@@ -177,7 +242,7 @@ final class PermissionAndHistoryTests: XCTestCase {
         XCTAssertEqual(CleanRunResult(modules: [], record: record).completionTitle, "Cleaning complete")
         XCTAssertEqual(record.skippedCount, 1)
         let report = HistoryStore.report(from: [record])
-        XCTAssertTrue(report.contains("Space recovered"))
+        XCTAssertTrue(report.contains("Removed:"))
         XCTAssertTrue(report.contains("Files cleaned: 2"))
         XCTAssertFalse(report.contains("password"))
     }
@@ -264,7 +329,7 @@ final class MainInteractionTests: XCTestCase {
     }
 
     @MainActor
-    func testManualCleanIncludesTrashAndRecordsHistory() async throws {
+    func testTrashRequiresSeparateActionAndRecordsHistory() async throws {
         let fixture = try Fixture()
         defer { fixture.destroy() }
         let file = try fixture.write(relative: ".Trash/.hidden", bytes: 17)
@@ -274,6 +339,10 @@ final class MainInteractionTests: XCTestCase {
         model.cleanNow()
         for _ in 0..<200 { if model.phase == .completed { break }; try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(model.phase, .completed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        model.cleanFromReview(selectedModuleIDs: ["trash"], emptyTrash: true)
+        await Task.yield()
+        for _ in 0..<200 { if !FileManager.default.fileExists(atPath: file.path) && model.phase == .completed { break }; try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         XCTAssertEqual(store.load().last?.deletedBytes, 17)
         XCTAssertFalse(model.showSettings)
@@ -297,7 +366,7 @@ final class MainInteractionTests: XCTestCase {
         chmod(trashRoot.path, 0o755)
         XCTAssertTrue(FileManager.default.fileExists(atPath: trash.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: temp.path))
-        XCTAssertTrue(model.rows.first { $0.id == "junk" }?.needsAttention == true)
+        XCTAssertFalse(model.rows.first { $0.id == "junk" }?.needsAttention == true)
         XCTAssertFalse(model.rows.contains { $0.id == "health" || $0.id == "trash" })
     }
 }

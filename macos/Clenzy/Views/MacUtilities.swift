@@ -128,7 +128,7 @@ struct MacUtilities: View {
                                 quarantine = nil
                                 do {
                                     guard KnownExecutableScan.digest(hit.url) == hit.digest else { report = "File changed. Scan again."; return }
-                                    try FileManager.default.trashItem(at: hit.url, resultingItemURL: nil)
+                                    try RemovalHistory.shared.move(hit.url, batch: RemovalBatch(title: "Malware scan"))
                                     hits.removeAll { $0.id == hit.id }
                                     report = "Moved to Trash."
                                 } catch { report = error.localizedDescription }

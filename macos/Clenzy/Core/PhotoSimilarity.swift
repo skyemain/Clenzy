@@ -14,6 +14,9 @@ enum PhotoSimilarity {
         return order.compactMap { key in
             guard let group = groups[key], group.count > 1 else { return nil }
             return group.sorted { first, second in
+                let firstArea = Double(first.pixelWidth) * Double(first.pixelHeight)
+                let secondArea = Double(second.pixelWidth) * Double(second.pixelHeight)
+                if firstArea != secondArea { return firstArea > secondArea }
                 if first.bytes != second.bytes { return first.bytes > second.bytes }
                 return first.id < second.id
             }

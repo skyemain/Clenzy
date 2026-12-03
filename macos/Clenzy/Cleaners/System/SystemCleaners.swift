@@ -23,20 +23,48 @@ enum SystemCleaners {
 
     static func additionalCacheInventory(_ context: ScanContext) -> [ModuleEstimate] {
         let root = context.locations.url("Library/Caches")
-        let folders = ["CloudKit", "Homebrew", "com.apple.intelligenceflow.intelligenceflowd",
-                       "Google", "com.apple.VisualIntelligenceCore", "Codex",
-                       "com.apple.AppleMediaServices", "com.apple.amsengagementd"]
-        return folders.compactMap { name -> ModuleEstimate? in
-            let folder = root.appendingPathComponent(name)
+        var inventory = context
+        inventory.exclusions += (ProtectedPaths.systemCacheRelativeRoots + ProtectedPaths.safariCacheRelativeRoots + ["Library/Caches/Google/Chrome"]).map { context.locations.url($0).path }
+        guard let folders = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else {
+            return [ModuleEstimate(id: "cache-inventory", title: "App cache inventory", status: .unavailable(PermissionService.accessHelp), fileCount: 0, byteCount: 0, samplePaths: [], sourcePath: root.path)]
+        }
+        return folders.sorted { $0.path < $1.path }.compactMap { folder -> ModuleEstimate? in
+            let name = folder.lastPathComponent
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
             guard !context.isExcluded(folder.path),
                   ProtectedPaths.standardized(folder) == ProtectedPaths.standardized(root) + "/" + name else { return nil }
             let item = estimate(id: "cache-inventory-" + name, title: name, root: folder,
-                                context: context, minimumAge: nil)
+                                context: inventory, minimumAge: nil)
             guard item.status == .ready else { return item }
             guard item.fileCount > 0 else { return nil }
             return ModuleEstimate(id: item.id, title: item.title,
                 status: .unsupported("Measured for review. This cache is outside Quick Clean’s approved cleanup locations."),
-                fileCount: item.fileCount, byteCount: item.byteCount, samplePaths: item.samplePaths)
+                fileCount: item.fileCount, byteCount: item.byteCount, samplePaths: item.samplePaths, sourcePath: item.sourcePath)
+        }
+    }
+
+    static func additionalStorageInventory(_ context: ScanContext) -> [ModuleEstimate] {
+        let locations = [
+            ("Device backups", "Library/Application Support/MobileSync/Backup"),
+            ("Xcode archives", "Library/Developer/Xcode/Archives"),
+            ("Device debug files", "Library/Developer/Xcode/iOS DeviceSupport"),
+            ("Simulator devices", "Library/Developer/CoreSimulator/Devices"),
+            ("Simulator caches", "Library/Developer/CoreSimulator/Caches"),
+            ("Docker disk data", "Library/Containers/com.docker.docker/Data/vms"),
+            ("Mail attachment downloads", "Library/Containers/com.apple.mail/Data/Library/Mail Downloads")
+        ]
+        let homePath = ProtectedPaths.standardized(context.locations.home)
+        return locations.compactMap { title, relative -> ModuleEstimate? in
+            let root = context.locations.url(relative)
+            guard ProtectedPaths.standardized(root) == homePath + "/" + relative,
+                  !context.isExcluded(root.path) else { return nil }
+            let item = estimate(id: "storage-inventory-" + relative, title: title, root: root,
+                                context: context, minimumAge: nil)
+            guard item.status == .ready else { return item }
+            guard item.fileCount > 0 else { return nil }
+            return ModuleEstimate(id: item.id, title: item.title,
+                status: .unsupported("Measured for review. This location is excluded from automatic cleanup."),
+                fileCount: item.fileCount, byteCount: item.byteCount, samplePaths: item.samplePaths, sourcePath: item.sourcePath)
         }
     }
 
@@ -84,17 +112,19 @@ enum SystemCleaners {
         let cutoff = context.now.addingTimeInterval(-looseCacheAge)
         var count = 0
         var bytes: Int64 = 0
+        var recent: Int64 = 0
         var sample: [String] = []
         for url in contents {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .isSymbolicLinkKey])
             guard values?.isSymbolicLink != true, values?.isRegularFile == true else { continue }
-            guard let modified = values?.contentModificationDate, modified <= cutoff else { continue }
+            guard let modified = values?.contentModificationDate else { continue }
+            if modified > cutoff { if !context.isExcluded(url.path) && !ProtectedPaths.isReserved(url) { recent += Int64(values?.fileSize ?? 0) }; continue }
             if context.isExcluded(url.path) || ProtectedPaths.isReserved(url) { continue }
             count += 1
             bytes += Int64(values?.fileSize ?? 0)
-            if sample.count < 20 { sample.append(url.path) }
+            if sample.count < DirectoryWalker.sampleLimit { sample.append(url.path) }
         }
-        estimate = ModuleEstimate(id: "loose-cache", title: "Loose cache files", status: .ready, fileCount: count, byteCount: bytes, samplePaths: sample)
+        estimate = ModuleEstimate(id: "loose-cache", title: "Loose cache files", status: .ready, fileCount: count, byteCount: bytes, samplePaths: sample, recentBytes: recent, sourcePath: root.path)
         return estimate
     }
 
@@ -105,6 +135,7 @@ enum SystemCleaners {
         let fm = FileManager()
         var count = 0
         var bytes: Int64 = 0
+        var recent: Int64 = 0
         var sample: [String] = []
         var skipped = 0
         guard fm.fileExists(atPath: root.path) else {
@@ -118,14 +149,15 @@ enum SystemCleaners {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .isSymbolicLinkKey])
             guard values?.isSymbolicLink != true, values?.isRegularFile == true else { skipped += 1; continue }
             guard allowed.contains(url.pathExtension.lowercased()) else { skipped += 1; continue }
-            guard let modified = values?.contentModificationDate, modified <= cutoff else { skipped += 1; continue }
+            guard let modified = values?.contentModificationDate else { continue }
+            if modified > cutoff { if !context.isExcluded(url.path) { recent += Int64(values?.fileSize ?? 0) }; continue }
             if context.isExcluded(url.path) { skipped += 1; continue }
             count += 1
             bytes += Int64(values?.fileSize ?? 0)
-            if sample.count < 20 { sample.append(url.path) }
+            if sample.count < DirectoryWalker.sampleLimit { sample.append(url.path) }
         }
         _ = skipped
-        return ModuleEstimate(id: "diagnostics", title: "Diagnostic reports", status: .ready, fileCount: count, byteCount: bytes, samplePaths: sample)
+        return ModuleEstimate(id: "diagnostics", title: "Diagnostic reports", status: .ready, fileCount: count, byteCount: bytes, samplePaths: sample, recentBytes: recent, sourcePath: root.path)
     }
 
     /// Only archived log names: app.log.gz, app.log.1, app.log.2.gz, etc.
@@ -145,14 +177,21 @@ enum SystemCleaners {
     }
 
     static func rotatedLogs(_ context: ScanContext) -> ModuleEstimate {
-        let stats = rotatedLogFiles(context)
-        let files = stats.urls.filter(isRotatedLog)
+        let root = context.locations.url("Library/Logs")
+        let stats = DirectoryWalker.files(root: root, minimumAge: nil, exclusions: context.exclusions, fileManager: FileManager())
+        var recent: Int64 = 0
+        let files = stats.urls.filter { url in
+            guard isRotatedLog(url), let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]), let date = values.contentModificationDate else { return false }
+            if date <= context.now.addingTimeInterval(-diagnosticRetention) { return true }
+            recent += Int64(values.fileSize ?? 0)
+            return false
+        }
         let bytes = files.reduce(Int64(0)) { total, url in
             total + Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         }
         return ModuleEstimate(id: "rotated-logs", title: "Archived logs (30+ days)",
             status: stats.accessDenied ? .unavailable(PermissionService.accessHelp) : .ready,
-            fileCount: files.count, byteCount: bytes, samplePaths: Array(files.prefix(20).map(\.path)))
+            fileCount: files.count, byteCount: bytes, samplePaths: Array(files.prefix(DirectoryWalker.sampleLimit).map(\.path)), recentBytes: recent, sourcePath: root.path)
     }
 
     static func cleanRotatedLogs(_ context: ScanContext, cancel: @escaping () -> Bool) -> ModuleCleanup {
@@ -217,7 +256,7 @@ enum SystemCleaners {
             return ModuleEstimate(id: id, title: title, status: .unavailable(PermissionService.accessHelp), fileCount: 0, byteCount: 0, samplePaths: [])
         }
         let stats = DirectoryWalker.collect(root: root, minimumAge: minimumAge, exclusions: context.exclusions, fileManager: FileManager(), includeHidden: includeHidden)
-        return ModuleEstimate(id: id, title: title, status: stats.accessDenied ? .unavailable(PermissionService.accessHelp) : .ready, fileCount: stats.fileCount, byteCount: stats.byteCount, samplePaths: stats.samplePaths)
+        return ModuleEstimate(id: id, title: title, status: stats.accessDenied ? .unavailable(PermissionService.accessHelp) : .ready, fileCount: stats.fileCount, byteCount: stats.byteCount, samplePaths: stats.samplePaths, recentBytes: stats.recentBytes, sourcePath: root.path)
     }
 
     private static func clean(idRoot: URL, context: ScanContext, minimumAge: Date?, allowXcode: Bool, allowTrash: Bool, includeHidden: Bool = false, cancel: @escaping () -> Bool) -> ModuleCleanup {
@@ -244,7 +283,7 @@ enum SystemCleaners {
             guard values?.isSymbolicLink != true, values?.isRegularFile == true else { continue }
             guard let modified = values?.contentModificationDate, modified <= cutoff else { continue }
             if context.isExcluded(url.path) || ProtectedPaths.isReserved(url) { cleanup.skippedCount += 1; continue }
-            if context.dryRun {
+            if context.dryRun && context.reviewedFiles == nil {
                 cleanup.deletedCount += 1
                 cleanup.deletedBytes += Int64(values?.fileSize ?? 0)
                 continue
@@ -283,6 +322,14 @@ enum SystemCleaners {
         var opened = Darwin.stat()
         guard fstat(descriptor, &opened) == 0, opened.st_dev == info.st_dev, opened.st_ino == info.st_ino else {
             return .failed("Skipped \(url.lastPathComponent): it changed before it could be removed.")
+        }
+        guard context.permitsReviewedFile(url, opened: opened) else { return .skipped }
+        if context.dryRun { return .deleted(Int64(opened.st_size)) }
+        if let batch = context.removalBatch {
+            do {
+                try RemovalHistory.shared.move(url, batch: batch)
+                return .deleted(Int64(opened.st_size))
+            } catch { return .failed("Could not move " + url.lastPathComponent + " to Trash: " + error.localizedDescription) }
         }
         guard unlink(url.path) == 0 else { return .failed("Could not remove \(url.lastPathComponent).") }
         return .deleted(Int64(opened.st_size))

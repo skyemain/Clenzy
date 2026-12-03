@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsViewModel
+    @AppStorage("moveCleanupToTrash") private var reversible = true
+    @State private var showRemoved = false
     @State private var exclusion = ""
 
     var body: some View {
@@ -22,16 +24,20 @@ struct SettingsView: View {
                 Text(loginText).font(.caption).foregroundStyle(OpsTheme.secondary)
             }
             settingsGroup("Cleaning") {
+                Toggle("Move cleanup files to Trash", isOn: $reversible)
+                Text(reversible ? "Put files back from Recently removed until Trash is emptied." : "Clean permanently deletes eligible files.").font(.caption)
+                Button("Recently removed") { showRemoved.toggle() }
+                if showRemoved { RecentlyRemovedView() }
                 Toggle("User temporary files", isOn: binding(\.cleanTemporaryFiles))
                 Toggle("Supported user caches", isOn: binding(\.cleanUserCaches))
-                Text("System Junk includes home Trash and removes temporary files (including hidden files) older than 24 hours; Help Viewer, Spotlight suggestions, Tips and loose cache files older than 7 days; and diagnostic reports and archived, rotated logs older than 30 days. Documents outside Trash and application data stay.")
+                Text("System Junk covers eligible temporary files, supported service caches, loose cache files and older diagnostic reports and rotated logs. Age limits vary by category.")
                     .font(.caption).foregroundStyle(OpsTheme.secondary)
                 Toggle("Old reports and archived logs", isOn: binding(\.cleanDiagnosticReports))
                 Toggle("Chrome safe cache", isOn: binding(\.cleanChrome))
                 Toggle("Safari safe cache", isOn: binding(\.cleanSafari))
                 Text("Safari cleaning removes the web cache, including the WebKit network cache. History, bookmarks, cookies, and passwords stay. If the Safari row says access is blocked, turn on Full Disk Access for Clenzy.")
                     .font(.caption).foregroundStyle(OpsTheme.secondary)
-                Text("Manual Clean includes eligible home Trash files in System Junk and permanently deletes them. Login cleaning never touches Trash. Excluded, protected and inaccessible items stay.")
+                Text("Use Empty Trash in the cleanup review to permanently delete eligible Trash files. Quick Clean and login cleaning leave Trash alone.")
                     .font(.caption).foregroundStyle(OpsTheme.secondary)
                 Toggle("Xcode DerivedData", isOn: binding(\.cleanXcodeDerivedData))
                 Text("Open Privacy in Overview to review browsing history and cookies separately.")
