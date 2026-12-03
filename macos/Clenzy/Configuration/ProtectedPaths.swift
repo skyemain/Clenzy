@@ -23,7 +23,7 @@ enum ProtectedPaths {
 
     static let reservedDirectoryNames: Set<String> = [
         "Local Storage", "Session Storage", "IndexedDB", "Sessions", "databases",
-        "Platform Notifications", "Service Worker", "Storage"
+        "Platform Notifications", "Service Worker", "Storage", "WebsiteData", "WebStorage"
     ]
 
     /// Cache directories Safari and WebKit actually fill. The container itself, cookies, and the Safari profile stay refused.
@@ -54,7 +54,8 @@ enum ProtectedPaths {
 
     static func isReserved(_ url: URL) -> Bool {
         let name = url.lastPathComponent
-        if reservedFileNames.contains(name) || reservedDirectoryNames.contains(name) {
+        if reservedFileNames.contains(name) || reservedDirectoryNames.contains(name)
+            || name.hasPrefix("Cookies.") || name.hasPrefix("Cookies-") {
             return true
         }
         return url.pathComponents.contains { reservedDirectoryNames.contains($0) }

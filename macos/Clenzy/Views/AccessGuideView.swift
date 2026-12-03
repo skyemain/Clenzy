@@ -61,7 +61,7 @@ struct AccessGuideView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             step("1", "Install from the new DMG", "Quit Clenzy, drag the new app from the DMG to Applications and choose Replace in Finder. Eject the DMG and open Clenzy from Applications. Complete the first-launch guide, then continue to Quick Clean.")
                             step("2", "Allow the installed copy", "In System Settings → Privacy & Security → Full Disk Access, remove an older Clenzy entry, add Applications → Clenzy and enable it. Quit and reopen Clenzy, then Recheck. These builds are ad-hoc signed; grants may need renewal after updates.")
-                            step("3", "For Safari", "Quit Safari with ⌘Q before cleaning. Allow the macOS prompt for Safari’s app data if you want its cache cleaned. Only the two cache folders above are targets, not cookies or history.")
+                            step("3", "For Safari", "Quick Clean asks Safari to quit normally. Full Disk Access may allow protected caches. Clenzy preserves cookies, saved logins and browsing history.")
                             Text("An EPERM error can come from privacy or other macOS protection; EACCES points to file permissions or ACLs. A folder-picker grant cannot override every macOS protection. Do not change ownership, disable SIP or modify the privacy database. Manual Clean permanently deletes eligible Trash files. Login cleans leave Trash alone.")
                                 .font(.caption).foregroundStyle(OpsTheme.secondary)
                         }.padding(.top, 8)

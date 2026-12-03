@@ -45,16 +45,7 @@ struct MainView: View {
             }
         }
         .onTapGesture { model.holdOpen() }
-        .safeAreaInset(edge: .bottom) {
-            if let prompt = model.browserPrompt {
-                HStack {
-                    Text(prompt)
-                    Spacer()
-                    Button("Skip browser") { model.answerBrowserQuit(false) }
-                    Button("Quit and clean") { model.answerBrowserQuit(true) }
-                }.modifier(GlassCard()).background(OpsTheme.background)
-            }
-        }
+
     }
 
     private var content: some View {

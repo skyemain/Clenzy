@@ -71,12 +71,10 @@ enum PermissionService {
     static func roots(locations: Locations) -> [(String, URL)] {
         let roots: [(String, URL)] = [("Temporary files", locations.temporaryDirectory),
             ("User caches", locations.url("Library/Caches")),
-            ("Trash", locations.url(".Trash")),
             ("Archived logs", locations.url("Library/Logs")),
             ("Diagnostic reports", locations.url("Library/Logs/DiagnosticReports"))]
             + ProtectedPaths.systemCacheRelativeRoots.map { ("System cache", locations.url($0)) }
-            + ProtectedPaths.safariCacheRelativeRoots.map { ("Safari / WebKit cache", locations.url($0)) }
-        let scanFolders = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Library/Application Support", "Library/Safari", "Library/CloudStorage", "Library/Mobile Documents/com~apple~CloudDocs"]
+        let scanFolders = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Library/Application Support", "Library/CloudStorage", "Library/Mobile Documents/com~apple~CloudDocs"]
         return roots + scanFolders.map { ($0.components(separatedBy: "/").last == "com~apple~CloudDocs" ? "iCloud Drive" : URL(fileURLWithPath: $0).lastPathComponent, locations.url($0)) }
     }
 

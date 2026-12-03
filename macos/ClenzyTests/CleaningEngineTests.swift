@@ -196,12 +196,41 @@ final class MainInteractionTests: XCTestCase {
         XCTAssertEqual(Set(model.estimates.map(\.id)), ["safari", "chrome"])
         model.cleanFromReview()
         for _ in 0..<100 where model.phase != .completed {
-            if model.browserPrompt != nil { model.answerBrowserQuit(false) }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertEqual(model.phase, .completed)
         XCTAssertTrue(FileManager.default.fileExists(atPath: trash.path))
         XCTAssertEqual(Set(model.result?.modules.map { $0.estimate.id } ?? []), ["safari", "chrome"])
+    }
+
+    @MainActor
+    func testQuickCleanQuitsBrowsersAndPreservesSessions() async throws {
+        let fixture = try Fixture()
+        defer { fixture.destroy() }
+        let chrome = "Library/Application Support/Google/Chrome/Default"
+        let safari = "Library/Containers/com.apple.Safari/Data/Library"
+        let cacheFiles = try [fixture.write(relative: chrome + "/Cache/data_0"),
+                              fixture.write(relative: safari + "/Caches/cache.db")]
+        let sessionFiles = try [fixture.write(relative: chrome + "/Network/Cookies"),
+                                fixture.write(relative: chrome + "/Login Data"),
+                                fixture.write(relative: chrome + "/Local Storage/session"),
+                                fixture.write(relative: safari + "/Cookies/Cookies.binarycookies"),
+                                fixture.write(relative: safari + "/Caches/WebsiteData/IndexedDB/session")]
+        let applications = RecordingBrowserApplications()
+        let settings = SettingsViewModel(store: MemoryPreferenceStore(), loginItems: FakeLoginItems())
+        settings.update { $0.reviewBeforeCleaning = false; $0.dryRun = false }
+        let engine = CleaningEngine(locations: fixture.locations, applications: applications)
+        let model = MainViewModel(settings: settings, engine: engine,
+            history: HistoryStore(fileURL: fixture.root.appendingPathComponent("history.json")), closeApp: {})
+        model.cleanNow()
+        for _ in 0..<100 where model.phase != .completed {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(model.phase, .completed)
+        let quit = await applications.quit
+        XCTAssertEqual(quit, ["com.apple.Safari", "com.google.Chrome"])
+        XCTAssertTrue(cacheFiles.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertTrue(sessionFiles.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     }
 
     @MainActor
@@ -300,5 +329,17 @@ final class RelaunchTests: XCTestCase {
     @MainActor
     func testPermissionQuitIsAcceptedImmediately() {
         XCTAssertEqual(AppLifecycleDelegate().applicationShouldTerminate(NSApplication.shared), .terminateNow)
+    }
+}
+
+
+private actor RecordingBrowserApplications: ApplicationControlling {
+    private(set) var quit: Set<String> = []
+
+    func isRunning(bundleIdentifier: String) async -> Bool { !quit.contains(bundleIdentifier) }
+
+    func requestQuit(bundleIdentifier: String) async -> Bool {
+        quit.insert(bundleIdentifier)
+        return true
     }
 }

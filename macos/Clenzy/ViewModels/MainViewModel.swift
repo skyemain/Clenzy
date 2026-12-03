@@ -35,7 +35,6 @@ final class MainViewModel: ObservableObject {
     @Published var recoveredText = "Recovered space: 0 MB"
     @Published var health = HealthSnapshot()
     @Published var showDetails = false
-    @Published var browserPrompt: String?
     @Published var freeingMemory = false
     @Published var memoryNote = ""
     @Published var memory = MemoryInfoService.snapshot()
@@ -125,8 +124,6 @@ final class MainViewModel: ObservableObject {
         }
     }
     private(set) var reviewingBrowsers = false
-    private var pendingBrowserQuit = false
-    private var pendingReview = false
 
     let settings: SettingsViewModel
     private let engine: CleaningEngine
@@ -233,37 +230,13 @@ final class MainViewModel: ObservableObject {
 
     func cleanNow() {
         guard !freeingMemory, phase == .idle || phase == .completed || phase == .failed else { return }
-        pendingReview = false
-        runTask = Task {
-            if await browsersNeedQuitPrompt() {
-                browserPrompt = "Safari or Chrome is open. Quit it normally so the cache can be cleaned? Clenzy will not force the browser to quit."
-                return
-            }
-            await run(mode: .manual, fromReview: false)
-        }
-    }
-
-    func answerBrowserQuit(_ allow: Bool) {
-        guard browserPrompt != nil else { return }
-        browserPrompt = nil
-        pendingBrowserQuit = allow
-        let fromReview = pendingReview
-        pendingReview = false
-        runTask = Task { await run(mode: .manual, fromReview: fromReview) }
+        runTask = Task { await run(mode: .manual, fromReview: false) }
     }
 
     func cleanFromReview() {
         guard !freeingMemory, phase == .idle || phase == .completed else { return }
         showDetails = false
-        pendingReview = true
-        runTask = Task {
-            if await browsersNeedQuitPrompt() {
-                browserPrompt = "Safari or Chrome is open. Quit it normally so the cache can be cleaned? Clenzy will not force the browser to quit."
-                return
-            }
-            pendingReview = false
-            await run(mode: .manual, fromReview: true)
-        }
+        runTask = Task { await run(mode: .manual, fromReview: true) }
     }
 
     func cancel() {
@@ -339,8 +312,7 @@ final class MainViewModel: ObservableObject {
         }
         phase = .working
         statusText = "Cleaning"
-        let allowQuit = mode == .manual && pendingBrowserQuit
-        pendingBrowserQuit = false
+        let allowQuit = mode == .manual && !settings.preferences.dryRun
         let request = makeRequest(mode: mode, emptyTrashConfirmed: mode == .manual, allowBrowserQuit: allowQuit, browsersOnly: fromReview && reviewingBrowsers)
         do {
             let outcome = try await engine.clean(request)
@@ -359,19 +331,6 @@ final class MainViewModel: ObservableObject {
             phase = .failed
             errorMessage = "Cleaning stopped because of an unexpected error."
         }
-    }
-
-    private func browsersNeedQuitPrompt() async -> Bool {
-        let request = makeRequest(mode: .manual, emptyTrashConfirmed: false, allowBrowserQuit: false, browsersOnly: true)
-        let running = (try? await engine.scan(request)) ?? []
-        let busy = running.contains { estimate in
-            if case .skipped(let reason) = estimate.status, reason.contains("running") { return true }
-            return false
-        }
-        if busy {
-            pendingBrowserQuit = true
-        }
-        return busy
     }
 
     private func makeRequest(mode: CleanMode, emptyTrashConfirmed: Bool, allowBrowserQuit: Bool, browsersOnly: Bool = false) -> CleanRequest {
