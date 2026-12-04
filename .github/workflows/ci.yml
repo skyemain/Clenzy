@@ -40,6 +40,14 @@ jobs:
           if ($app.ExitCode -ne 0) { Get-Content "$env:TEMP/Clenzy-Windows11-smoke-error.txt" -ErrorAction SilentlyContinue; throw 'UI smoke test failed' }
           New-Item -ItemType Directory -Force screenshots | Out-Null
           Copy-Item "$env:TEMP/Clenzy-Windows11-sandbox.png" screenshots/
+      - name: Render PC overview
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $app = Start-Process -FilePath "artifacts/release/Clenzy-$version-win-x64.exe" -ArgumentList '--overview-smoke' -PassThru
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'Overview render timed out' }
+          if ($app.ExitCode -ne 0) { Get-Content "$env:TEMP/Clenzy-overview-error.txt" -ErrorAction SilentlyContinue; throw 'Overview render failed' }
+          Copy-Item "$env:TEMP/Clenzy-PC-overview.png" screenshots/
       - uses: actions/upload-artifact@v4
         with:
           name: Clenzy-Windows11-sandbox-screenshot

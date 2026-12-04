@@ -113,7 +113,7 @@ internal sealed class StorageExplorer : UserControl
     {
         _scan?.Cancel();
         using var operation = new CancellationTokenSource(); _scan = operation;
-        _root = _current = null; _parents.Clear(); _items.Items.Clear(); _status.Text = "Measuring " + path;
+        _root = _current = null; _map.Children.Clear(); _parents.Clear(); _items.Items.Clear(); _status.Text = "Measuring " + path;
         try
         {
             int skipped = 0;
@@ -154,7 +154,7 @@ internal sealed class StorageExplorer : UserControl
         if (_current == null) return;
         _scan?.Cancel();
         using var operation = new CancellationTokenSource(); _scan = operation;
-        var folder = _current; int mode = _mode;
+        var folder = _current; int mode = _parents.Count > 0 ? 0 : _mode;
         _map.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
         DrawMap();
         _items.Items.Clear(); _status.Text = "Reading " + folder.Info.FullName;

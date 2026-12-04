@@ -33,6 +33,35 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--overview-smoke", StringComparer.OrdinalIgnoreCase))
+        {
+            ThemeManager.Start(false);
+            var overview = new Views.PcOverview((_, _, _) => { }, () => { }, () => { });
+            var window = new Window { Width = 1100, Height = 820, Content = overview };
+            window.SetResourceReference(Window.BackgroundProperty, "WindowBackgroundBrush");
+            overview.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
+            MainWindow = window;
+            window.ContentRendered += (_, _) =>
+            {
+                try
+                {
+                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(1100, 820, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    bitmap.Render(window);
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                    using var output = File.Create(Path.Combine(Path.GetTempPath(), "Clenzy-PC-overview.png"));
+                    encoder.Save(output);
+                    Shutdown(0);
+                }
+                catch (Exception error)
+                {
+                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "Clenzy-overview-error.txt"), error.ToString());
+                    Shutdown(2);
+                }
+            };
+            window.Show();
+            return;
+        }
         if (e.Args.Contains("--windows11-cleanup", StringComparer.OrdinalIgnoreCase) || e.Args.Contains("--windows11-smoke", StringComparer.OrdinalIgnoreCase))
         {
             ThemeManager.Start(false);

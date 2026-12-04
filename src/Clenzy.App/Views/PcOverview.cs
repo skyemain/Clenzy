@@ -52,6 +52,13 @@ internal sealed class PcOverview : UserControl
         surface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
         _sections.Children.Add(surface);
 
+        var power = System.Windows.Forms.SystemInformation.PowerStatus;
+        var battery = power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) ? "Desktop power" :
+            power.BatteryLifePercent >= 0 && power.BatteryLifePercent <= 1 ? $"{power.BatteryLifePercent:P0}" : "Unavailable";
+        Group("PC status", 2,
+            ("Battery", battery, Mint, () => Process.Start(new ProcessStartInfo("ms-settings:batterysaver") { UseShellExecute = true })?.Dispose()),
+            ("Performance", "Open Task Manager", Violet, () => Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true })?.Dispose()));
+
         Group("Security & updates", 2,
             ("Windows updates", "Check available system updates", Amber, () => { using var updates = new PcUpdates(); updates.ShowDialog(); }),
             ("Windows Security", "Open protection settings", Blue, () => Process.Start(new ProcessStartInfo("windowsdefender:") { UseShellExecute = true })?.Dispose()));
