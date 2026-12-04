@@ -28,6 +28,26 @@ public sealed class SystemModuleTests
     };
 
     [Fact]
+    public async Task Deep_clean_cache_scan_keeps_recent_files_and_ignores_neighboring_app_data()
+    {
+        using var h = new Harness();
+        const string npm = "Users/tester/AppData/Local/npm-cache/";
+        var eligible = h.Temp.CreateFile(npm + "_cacache/old.data", 500, DateTime.UtcNow.AddDays(-10));
+        h.Temp.CreateFile(npm + "_cacache/recent.data", 500, DateTime.UtcNow);
+        h.Temp.CreateFile(npm + "settings.json", 500, DateTime.UtcNow.AddDays(-10));
+        var module = h.Module("system.app-caches");
+        Assert.False(module.IsEnabled(new ClenzySettings()));
+
+        var settings = new ClenzySettings { ScanAppCaches = true, RecycleCleanupFiles = true };
+        var report = await module.ScanAsync(Scan(settings), default);
+        var finding = Assert.Single(report.Findings.Where(item => item.IsEligible));
+        Assert.Equal(eligible, finding.Location, ignoreCase: true);
+        Assert.True(finding.ConfirmationRequired);
+        Assert.False(finding.AutoCleanAllowed);
+        Assert.False(finding.IsPermanent);
+    }
+
+    [Fact]
     public async Task Npm_cleanup_preserves_recent_logs_and_other_files()
     {
         using var h = new Harness();

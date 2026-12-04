@@ -290,7 +290,7 @@ public abstract class FileRuleModuleBase : ICleanerModule
                 var root = roots[finding.RuleId!];
                 context.Reporter.Operation($"Cleaning {Name}: {cleaned + skipped + errors + 1:N0} of {findings.Count:N0} files…");
                 outcome = Deletion.DeleteFile(root, finding.Location, finding.LastWriteUtcTicks, finding.EstimatedBytes, context.NowUtc, context.Settings.RecycleCleanupFiles);
-                if (outcome.Kind == OutcomeKind.Cleaned)
+                if (outcome.Kind == OutcomeKind.Cleaned && !context.Settings.RecycleCleanupFiles)
                 {
                     var parent = Path.GetDirectoryName(finding.Location);
                     if (parent is not null)
