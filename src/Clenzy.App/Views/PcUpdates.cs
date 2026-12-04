@@ -1,46 +1,56 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Forms = System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace Clenzy.App.Views;
 
-internal sealed class PcUpdates : Forms.Form
+internal sealed class PcUpdates : UserControl
 {
-    private readonly Forms.ListBox _list = new() { Dock = Forms.DockStyle.Fill };
-    private readonly Forms.Label _status = new() { Dock = Forms.DockStyle.Top, Height = 30 };
-    private readonly Forms.Button _refresh = new() { Text = "Check again", AutoSize = true };
+    private readonly StackPanel _results = new();
+    private readonly TextBlock _status = new() { Margin = new Thickness(0, 10, 0, 10) };
+    private readonly Button _refresh = new() { Content = "Check for updates" };
 
     public PcUpdates()
     {
-        Text = "Windows updates and security"; Width = 780; Height = 420;
-        var bar = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Bottom, AutoSize = true };
-        bar.Controls.Add(_refresh);
-        foreach (var (label, uri) in new[] { ("Windows Update", "ms-settings:windowsupdate"), ("Windows Security", "windowsdefender:"), ("Startup apps", "ms-settings:startupapps") })
-        {
-            var button = new Forms.Button { Text = label, AutoSize = true };
-            button.Click += (_, _) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
-            bar.Controls.Add(button);
-        }
+        var layout = new DockPanel();
+        var toolbar = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(toolbar, Dock.Top);
+        toolbar.Children.Add(_refresh);
+        var settings = new Button { Content = "Open Windows Update settings", Margin = new Thickness(8, 0, 0, 0) };
+        settings.Click += (_, _) => Process.Start(new ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true })?.Dispose();
+        toolbar.Children.Add(settings);
+        layout.Children.Add(toolbar);
+        DockPanel.SetDock(_status, Dock.Top);
+        layout.Children.Add(_status);
+        layout.Children.Add(new ScrollViewer { Content = _results, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Content = layout;
         _refresh.Click += (_, _) => Scan();
-        Shown += (_, _) => Scan();
-        Controls.Add(_list); Controls.Add(_status); Controls.Add(bar);
+        Loaded += (_, _) => Scan();
     }
 
     private async void Scan()
     {
-        _refresh.Enabled = false;
-        _list.Items.Clear();
+        if (!_refresh.IsEnabled) return;
+        _refresh.IsEnabled = false;
+        _results.Children.Clear();
         _status.Text = "Checking Windows Update…";
         try
         {
             var titles = await Task.Run(ReadUpdates);
-            if (IsDisposed) return;
-            _list.Items.AddRange(titles);
-            _status.Text = $"{titles.Length} available · Checked {DateTime.Now:t}";
+            _status.Text = titles.Length == 0 ? "Windows Update found no available software updates."
+                : $"{titles.Length} available · Checked {DateTime.Now:t}";
+            foreach (var title in titles)
+            {
+                var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
+                var card = new Border { Child = label, CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 6) };
+                card.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+                _results.Children.Add(card);
+            }
         }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
-        { if (!IsDisposed) _status.Text = "Windows Update is unavailable. Open Windows Update for details."; }
-        finally { if (!IsDisposed) _refresh.Enabled = true; }
+        { _status.Text = "Could not check for updates. Open Windows Update settings for details."; }
+        finally { _refresh.IsEnabled = true; }
     }
 
     private static string[] ReadUpdates()

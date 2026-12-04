@@ -15,7 +15,7 @@ internal sealed class PcOverview : UserControl
     private static readonly Color Violet = Color.FromRgb(195, 151, 255);
     private static readonly Color Amber = Color.FromRgb(255, 181, 103);
 
-    public PcOverview(Action<string, int, string?> explore, Action maintenance, Action home)
+    public PcOverview(Action<string, int, string?> explore, Action maintenance, Action home, Action updates)
     {
         var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
         string available = "Storage unavailable";
@@ -40,7 +40,14 @@ internal sealed class PcOverview : UserControl
         disk.Children.Add(Caption(capacity, "SecondaryTextBrush"));
         var meter = new ProgressBar { Height = 4, Value = used, Margin = new Thickness(0, 10, 0, 0) };
         meter.SetResourceReference(ForegroundProperty, "AccentBrush");
+        meter.ToolTip = "Filled portion shows used space";
         disk.Children.Add(meter);
+        disk.Children.Add(Caption($"{used:0}% used  ·  {100 - used:0}% available", "SecondaryTextBrush"));
+        if (available == "Storage unavailable")
+        {
+            meter.Visibility = Visibility.Collapsed;
+            disk.Children.RemoveAt(disk.Children.Count - 1);
+        }
         hero.Children.Add(disk);
         var clean = new Button { Content = "Open Quick Clean", VerticalAlignment = VerticalAlignment.Center };
         clean.SetResourceReference(StyleProperty, "AccentButton");
@@ -68,7 +75,7 @@ internal sealed class PcOverview : UserControl
             ("Recycle Bin", "Restore recently removed files", Amber, () => Process.Start(new ProcessStartInfo("shell:RecycleBinFolder") { UseShellExecute = true })?.Dispose()));
 
         Group("Security & updates", 2,
-            ("Windows updates", "Check available system updates", Amber, () => { using var updates = new PcUpdates(); updates.ShowDialog(); }),
+            ("Windows updates", "Check available system updates", Amber, updates),
             ("Windows Security", "Open protection settings", Blue, () => Process.Start(new ProcessStartInfo("windowsdefender:") { UseShellExecute = true })?.Dispose()));
 
         Content = new ScrollViewer { Content = _sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -97,12 +104,13 @@ internal sealed class PcOverview : UserControl
         }
         var cpu = Metric("CPU", Blue);
         var memory = Metric("Memory", Violet);
-        var processes = Metric("Processes", Mint);
+        var gpu = Metric("GPU", Mint);
+        bool readingGpu = false;
         _sections.Children.Add(cards);
         ulong previousIdle = 0, previousTotal = 0;
         var ram = new Clenzy.Windows.WindowsMemoryCleaner();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        void Sample()
+        async void Sample()
         {
             if (GetSystemTimes(out ulong idle, out ulong kernel, out ulong user))
             {
@@ -116,11 +124,17 @@ internal sealed class PcOverview : UserControl
             {
                 var status = ram.GetStatus();
                 memory.Text = $"{(status.TotalBytes - status.AvailableBytes) / 1073741824d:N1} / {status.TotalBytes / 1073741824d:N1} GB";
-                var running = Process.GetProcesses();
-                processes.Text = $"{running.Length:N0}";
-                foreach (var process in running) process.Dispose();
+
             }
             catch (System.ComponentModel.Win32Exception) { }
+            if (readingGpu) return;
+            readingGpu = true;
+            try
+            {
+                var usage = await Task.Run(GpuUsage.Read);
+                if (IsLoaded) gpu.Text = usage is double percent ? $"{percent:0}%" : "Unavailable";
+            }
+            finally { readingGpu = false; }
         }
         Loaded += (_, _) => { previousTotal = 0; Sample(); timer.Start(); };
         Unloaded += (_, _) => timer.Stop();

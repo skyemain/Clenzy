@@ -36,7 +36,7 @@ public partial class App : Application
         if (e.Args.Contains("--overview-smoke", StringComparer.OrdinalIgnoreCase))
         {
             ThemeManager.Start(false);
-            var overview = new Views.PcOverview((_, _, _) => { }, () => { }, () => { });
+            var overview = new Views.PcOverview((_, _, _) => { }, () => { }, () => { }, () => { });
             var window = new Window { Width = 1100, Height = 820, Content = overview };
             window.SetResourceReference(Window.BackgroundProperty, "WindowBackgroundBrush");
             overview.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");

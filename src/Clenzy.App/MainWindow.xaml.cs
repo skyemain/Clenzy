@@ -66,12 +66,17 @@ public partial class MainWindow : Window
                 ToolsHost.Content = new Views.StorageExplorer(mode, path);
             },
             () => { CloseTools(this, new RoutedEventArgs()); DebloatClick(this, new RoutedEventArgs()); },
-            () => CloseTools(this, new RoutedEventArgs()));
+            () => CloseTools(this, new RoutedEventArgs()),
+            () =>
+            {
+                ToolsTitle.Text = "Windows Update";
+                ToolsHost.Content = new Views.PcUpdates();
+            });
     }
 
     private void CloseTools(object sender, RoutedEventArgs e)
     {
-        if (ToolsHost.Content is Views.StorageExplorer)
+        if (ToolsHost.Content is Views.StorageExplorer or Views.PcUpdates)
         {
             ShowOverview();
             return;
