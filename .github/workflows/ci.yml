@@ -1,7 +1,7 @@
 name: Windows candidate
 on:
   push:
-    branches: [windows]
+    branches: [windows, windows-development]
     paths-ignore: ['release/**']
   pull_request:
     branches: [windows]
@@ -51,7 +51,7 @@ jobs:
           path: artifacts/release/*
           if-no-files-found: error
       - name: Publish candidate to Windows branch
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name == 'windows'
         shell: pwsh
         run: |
           git fetch origin windows
