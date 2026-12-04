@@ -198,9 +198,11 @@ struct MainView: View {
                 }.modifier(GlassCard())
             }
             HStack {
-                Text(model.recoveredText)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(OpsTheme.secondary)
+                if model.result == nil || model.phase != .completed {
+                    Text(model.recoveredText)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(OpsTheme.secondary)
+                }
                 Spacer()
                 Button("View details") { Task { await model.preview() } }
                     .buttonStyle(.bordered)
