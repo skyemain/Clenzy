@@ -533,7 +533,7 @@ public sealed class MainViewModel : ObservableObject
             if (!automatic && settings.ReviewBeforeCleaning)
             {
                 mode = PlanMode.Reviewed;
-                if (!await ReviewAsync(scan, false).ConfigureAwait(true))
+                if (!await ReviewAsync(scan, false, deepClean).ConfigureAwait(true))
                 {
                     FinishCanceled("Cleaning canceled. Nothing was changed.");
                     return;
@@ -594,10 +594,10 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<bool> ReviewAsync(ScanReport scan, bool forced)
+    private async Task<bool> ReviewAsync(ScanReport scan, bool forced, bool includeUnavailable = false)
     {
         State = AppState.AwaitingReview;
-        var review = new ReviewViewModel(scan, forced, _ => { });
+        var review = new ReviewViewModel(scan, forced, _ => { }, includeUnavailable);
         CurrentPage = review;
         var confirmed = await review.Completion.ConfigureAwait(true);
         CurrentPage = null;

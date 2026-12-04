@@ -141,7 +141,7 @@ public sealed class ReviewViewModel : PageViewModel
 {
     private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public ReviewViewModel(ScanReport scan, bool forcedByPolicy, Action<ReviewViewModel> onFinished)
+    public ReviewViewModel(ScanReport scan, bool forcedByPolicy, Action<ReviewViewModel> onFinished, bool includeUnavailable = false)
         : base("Review before cleaning", () => { })
     {
         ForcedByPolicy = forcedByPolicy;
@@ -156,7 +156,7 @@ public sealed class ReviewViewModel : PageViewModel
                 {
                     items.Add(new ReviewItemViewModel(module.ModuleName, category.Key, category.ToList(), Recalculate));
                 }
-                if (module.Findings.Count == 0 && module.Status != ModuleScanStatus.Disabled && !string.IsNullOrWhiteSpace(module.Message))
+                if (includeUnavailable && module.Findings.Count == 0 && module.Status != ModuleScanStatus.Disabled && !string.IsNullOrWhiteSpace(module.Message))
                 {
                     var unavailable = new Finding
                     {
