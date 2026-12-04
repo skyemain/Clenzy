@@ -33,6 +33,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:ReviewItemViewModel}">
                                             <Border Style="{StaticResource Card}" Margin="0,0,10,10">
+                                                <StackPanel>
                                                 <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
                                                           AutomationProperties.Name="{Binding Category}">
                                                     <Grid>
@@ -52,6 +53,16 @@
                                                         </StackPanel>
                                                     </Grid>
                                                 </CheckBox>
+                                                <Expander Header="Choose files" Visibility="{Binding HasFiles, Converter={StaticResource BoolToVisibility}}">
+                                                    <ListBox ItemsSource="{Binding Files}" MaxHeight="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                        <ListBox.ItemTemplate><DataTemplate>
+                                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" ToolTip="{Binding Location}">
+                                                                <TextBlock Text="{Binding Location}" TextTrimming="CharacterEllipsis"/>
+                                                            </CheckBox>
+                                                        </DataTemplate></ListBox.ItemTemplate>
+                                                    </ListBox>
+                                                </Expander>
+                                                </StackPanel>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

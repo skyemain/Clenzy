@@ -17,7 +17,7 @@ public static class RecoverableFiles
         void GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)] out bool aborted);
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
     private static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid,
         out IntPtr item);
 

@@ -5,6 +5,23 @@ using Clenzy.Presentation.Infrastructure;
 
 namespace Clenzy.Presentation.ViewModels;
 
+public sealed class ReviewFileViewModel(Finding finding, Action changed) : ObservableObject
+{
+    public string Location => finding.Location;
+    public bool IsSelected
+    {
+        get => finding.IsSelected;
+        set
+        {
+            if (finding.IsSelected == value) return;
+            finding.IsSelected = value;
+            Refresh();
+            changed();
+        }
+    }
+    internal void Refresh() => OnPropertyChanged(nameof(IsSelected));
+}
+
 public sealed class ReviewItemViewModel : ObservableObject
 {
     private readonly List<Finding> _actionable;
@@ -25,7 +42,18 @@ public sealed class ReviewItemViewModel : ObservableObject
         Count = _actionable.Count;
         Bytes = _actionable.Sum(f => f.EstimatedBytes);
         _isSelected = _actionable.Count > 0 && _actionable.Any(f => f.IsSelected);
-        ApplySelection(_isSelected);
+        Files = _actionable.Where(f => f.Action == ActionType.DeleteFile).Select(f => new ReviewFileViewModel(f, FileChanged)).ToList();
+    }
+
+    public IReadOnlyList<ReviewFileViewModel> Files { get; }
+    public bool HasFiles => Files.Count > 0;
+    public int SelectedCount => _actionable.Count(f => f.IsSelected);
+    public long SelectedBytes => _actionable.Where(f => f.IsSelected).Sum(f => f.EstimatedBytes);
+    private void FileChanged()
+    {
+        _isSelected = _actionable.All(f => f.IsSelected);
+        OnPropertyChanged(nameof(IsSelected));
+        _changed();
     }
 
     public string ModuleName { get; }
@@ -67,13 +95,14 @@ public sealed class ReviewItemViewModel : ObservableObject
         get => _isSelected;
         set
         {
-            if (!CanSelect || _isSelected == value)
+            if (!CanSelect || _actionable.All(f => f.IsSelected == value))
             {
                 return;
             }
 
             _isSelected = value;
             ApplySelection(value);
+            foreach (var file in Files) file.Refresh();
             OnPropertyChanged();
             _changed();
         }
@@ -187,7 +216,7 @@ public sealed class ReviewViewModel : PageViewModel
         ? "No categories selected."
         : $"{SelectedCount:N0} item{(SelectedCount == 1 ? string.Empty : "s")} selected" + (SelectedBytes > 0 ? $" · about {ByteFormatter.Format(SelectedBytes)}" : string.Empty);
 
-    public string PermanentWarning => "Selected items are deleted permanently. They are not moved to the Recycle Bin and cannot be restored by Clenzy.";
+    public string PermanentWarning => "Your selection includes permanent actions.";
 
     protected override void GoBack() => Finish(false);
 
@@ -201,9 +230,9 @@ public sealed class ReviewViewModel : PageViewModel
 
     private void Recalculate()
     {
-        var selected = AllItems.Where(i => i.CanSelect && i.IsSelected).ToList();
-        SelectedCount = selected.Sum(i => i.Count);
-        SelectedBytes = selected.Sum(i => i.Bytes);
+        var selected = AllItems.Where(i => i.SelectedCount > 0).ToList();
+        SelectedCount = selected.Sum(i => i.SelectedCount);
+        SelectedBytes = selected.Sum(i => i.SelectedBytes);
         HasPermanentSelection = selected.Any(i => i.IsPermanent);
         OnPropertyChanged(nameof(ConfirmText));
         OnPropertyChanged(nameof(SummaryText));

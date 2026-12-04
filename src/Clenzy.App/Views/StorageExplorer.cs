@@ -29,20 +29,35 @@ internal sealed class StorageExplorer : Forms.Form
         StartPosition = Forms.FormStartPosition.CenterParent;
         _items.Columns.Add("Name", 255); _items.Columns.Add("Size", 100);
         _items.Columns.Add("Share / group", 140); _items.Columns.Add("Location", 540);
-        _mode.Items.AddRange(["Folders", "Large or old files", "Exact duplicates", "Similar photos", "Videos"]);
+        _mode.Items.AddRange(["Folders", "Large or old files", "Exact duplicates", "Similar photos", "Videos", "Developer folders"]);
         _mode.SelectedIndex = 0;
         _bar.Controls.Add(_mode);
         Button("Choose folder", () => { using var picker = new Forms.FolderBrowserDialog(); if (picker.ShowDialog(this) == Forms.DialogResult.OK) StartScan(picker.SelectedPath); });
         Button("Back", () => { if (_parents.TryPop(out var parent)) { _current = parent; RefreshItems(); } });
         Button("Select extra copies", SelectExtras);
+        Button("Preview photo", () =>
+        {
+            if (_items.SelectedItems.Count != 1 || _items.SelectedItems[0].Tag is not Entry photo || !Photos.Contains(photo.Info.Extension))
+            { _status.Text = "Select one photo to preview."; return; }
+            try
+            {
+                using var input = File.OpenRead(photo.Info.FullName);
+                using var image = Image.FromStream(input);
+                using var preview = new Forms.Form { Text = photo.Info.Name, Width = 760, Height = 600 };
+                preview.Controls.Add(new Forms.PictureBox { Image = image, Dock = Forms.DockStyle.Fill, SizeMode = Forms.PictureBoxSizeMode.Zoom });
+                preview.ShowDialog(this);
+            }
+            catch (Exception ex) when (Unavailable(ex) || ex is ArgumentException or OutOfMemoryException) { _status.Text = "Preview unavailable."; }
+        });
         Button("Recycle selected", RecycleSelected);
         Button("Refresh", () => { if (_root != null) StartScan(_root.Info.FullName); });
         Button("Show in Explorer", Reveal);
         Button("Recycle Bin", () => Open("shell:RecycleBinFolder"));
+        Button("Updates and security", () => { using var view = new PcUpdates(); view.ShowDialog(this); });
         Button("Installed apps", () => AppInventory.Show(this, StartScan));
         Button("Cloud files", OpenCloudFolders);
         _mode.SelectedIndexChanged += (_, _) => RefreshItems();
-        _items.DoubleClick += (_, _) => { if (_items.SelectedItems.Count == 0) return; var item = (Entry)_items.SelectedItems[0].Tag!; if (item.Children != null && _current != null) { _parents.Push(_current); _current = item; RefreshItems(); } else Reveal(); };
+        _items.DoubleClick += (_, _) => { if (_items.SelectedItems.Count == 0) return; var item = (Entry)_items.SelectedItems[0].Tag!; if (item.Children != null && _current != null) { _parents.Push(_current); _current = item; if (_mode.SelectedIndex != 0) _mode.SelectedIndex = 0; else RefreshItems(); } else Reveal(); };
         _map.Paint += (_, e) => DrawMap(e.Graphics);
         _map.Resize += (_, _) => _map.Invalidate();
         _map.MouseClick += (_, e) =>
@@ -198,7 +213,16 @@ internal sealed class StorageExplorer : Forms.Form
             }
             return groups.Values.Where(g => g.Count > 1).SelectMany((g, i) => g.OrderByDescending(f => f.Bytes).ThenBy(f => f.Info.FullName).Select(f => f with { Group = $"Group {i + 1}" })).ToArray();
         }
-        IEnumerable<Entry> result = mode switch { 1 => files.Where(f => f.Bytes >= 100L << 20 || f.Info.LastWriteTimeUtc < DateTime.UtcNow.AddYears(-1)), 4 => files.Where(f => Videos.Contains(f.Info.Extension)), _ => folder.Children ?? [] };
+        static IEnumerable<Entry> DeveloperFolders(Entry root)
+        {
+            foreach (var child in root.Children ?? [])
+            {
+                if (child.Children == null) continue;
+                if (child.Info.Name is "node_modules" or ".nuget" or ".gradle" or ".m2" or ".cargo" or ".ollama" or ".venv") yield return child;
+                else foreach (var nested in DeveloperFolders(child)) yield return nested;
+            }
+        }
+        IEnumerable<Entry> result = mode switch { 1 => files.Where(f => f.Bytes >= 100L << 20 || f.Info.LastWriteTimeUtc < DateTime.UtcNow.AddYears(-1)), 4 => files.Where(f => Videos.Contains(f.Info.Extension)), 5 => DeveloperFolders(folder), _ => folder.Children ?? [] };
         return result.OrderByDescending(f => f.Bytes).ToArray();
     }
 

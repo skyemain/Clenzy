@@ -81,11 +81,11 @@ internal static class WindowsUpdates
             using (var content = await response.Content.ReadAsStreamAsync())
             using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10)))
                 await content.CopyToAsync(target, timeout.Token);
+            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
             using var verified = File.OpenRead(path);
             var hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(verified));
             if (!string.Equals("sha256:" + hash, expected, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The installer failed verification.");
-            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         }
         catch { folder.Delete(true); throw; }
