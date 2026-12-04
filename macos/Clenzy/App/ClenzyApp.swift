@@ -34,31 +34,18 @@ final class AppContainer: ObservableObject {
         checkingForUpdate = true
         Task {
             defer { checkingForUpdate = false }
-            let defaults = UserDefaults.standard
-            let now = Date()
-            let lastCheck = defaults.object(forKey: "updates.v3.lastAutomaticCheck") as? Date ?? .distantPast
-            if now.timeIntervalSince(lastCheck) >= 86400 {
-                do {
-                    let api = URL(string: "https://api.github.com/repos/skyemain/Clenzy/commits/mac")!
-                    let (commitData, commitResponse) = try await URLSession.shared.data(for: URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-                    guard (commitResponse as? HTTPURLResponse)?.statusCode == 200,
-                          let commit = try JSONSerialization.jsonObject(with: commitData) as? [String: Any],
-                          let sha = commit["sha"] as? String,
-                          sha.range(of: #"^[a-f0-9]{40}$"#, options: .regularExpression) != nil else { return }
-                    let url = URL(string: "https://raw.githubusercontent.com/skyemain/Clenzy/" + sha + "/macos/release/README.txt")!
-                    let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-                    guard (response as? HTTPURLResponse)?.statusCode == 200,
-                          let line = String(data: data, encoding: .utf8)?.components(separatedBy: .newlines).first,
-                          let match = line.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression) else { return }
-                    defaults.set(line[match].replacingOccurrences(of: "Clenzy ", with: ""), forKey: "updates.v3.latestVersion")
-                    defaults.set(now, forKey: "updates.v3.lastAutomaticCheck")
-                } catch { return }
+            do {
+                let release = try await ClenzyUpdateFeed.latest()
+                guard let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                      release.version.compare(current, options: .numeric) == .orderedDescending else {
+                    updateReminder = nil
+                    return
+                }
+                let dismissed = UserDefaults.standard.object(forKey: "updates.v2.remindAfter") as? Date ?? .distantPast
+                if Date() >= dismissed { updateReminder = release.version }
+            } catch {
+                updateReminder = nil
             }
-            guard let latest = defaults.string(forKey: "updates.v3.latestVersion"),
-                  let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-                  latest.compare(current, options: .numeric) == .orderedDescending else { return }
-            let dismissed = defaults.object(forKey: "updates.v2.remindAfter") as? Date ?? .distantPast
-            if now >= dismissed { updateReminder = latest }
         }
     }
 
@@ -120,25 +107,27 @@ struct ClenzyApp: App {
                 .task { container.checkForUpdateOnLaunch() }
                 .overlay(alignment: .bottomTrailing) {
                     if let version = container.updateReminder, !container.main.showSettings {
-                        HStack(spacing: 12) {
-                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(OpsTheme.mint)
-                            Text("Clenzy " + version + " available").font(.callout.weight(.semibold))
-                            Button("Update") {
+                        HStack(spacing: 8) {
+                            Button {
                                 container.updateReminder = nil
                                 UserDefaults.standard.set(true, forKey: "updates.installWhenSettingsOpen")
                                 container.main.openSettings()
-                            }.buttonStyle(.borderedProminent).tint(OpsTheme.mintDeep)
-                            Button {
-                                container.postponeUpdate()
                             } label: {
-                                Image(systemName: "xmark")
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(OpsTheme.mint)
+                                    .padding(10)
+                                    .background(OpsTheme.card, in: Circle())
+                                    .overlay(Circle().stroke(OpsTheme.cardStroke))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Install Clenzy " + version)
+                            .accessibilityLabel("Update Clenzy to version " + version)
+                            Button { container.postponeUpdate() } label: {
+                                Image(systemName: "xmark").font(.caption)
                             }.buttonStyle(.plain).help("Remind me in 7 days")
                         }
-                        .padding(12)
-                        .background(OpsTheme.card, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(OpsTheme.cardStroke))
-                        .shadow(radius: 8)
-                        .padding(20)
+                        .padding(18)
                     }
                 }
         }

@@ -2,6 +2,39 @@ import SwiftUI
 import AppKit
 import CryptoKit
 
+struct ClenzyUpdateFeed {
+    struct Release {
+        let version: String
+        let commit: String
+        let hash: String
+    }
+
+    static func latest() async throws -> Release {
+        let api = URL(string: "https://api.github.com/repos/skyemain/Clenzy/commits/mac")!
+        let (commitData, response) = try await URLSession.shared.data(for: URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try JSONSerialization.jsonObject(with: commitData) as? [String: Any],
+              let sha = json["sha"] as? String, sha.range(of: #"^[a-f0-9]{40}$"#, options: .regularExpression) != nil else {
+            throw URLError(.badServerResponse)
+        }
+        let base = "https://raw.githubusercontent.com/skyemain/Clenzy/" + sha + "/macos/release/"
+        async let readmeResponse = URLSession.shared.data(for: URLRequest(url: URL(string: base + "README.txt")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+        async let sumsResponse = URLSession.shared.data(for: URLRequest(url: URL(string: base + "SHA256SUMS.txt")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+        let (readme, readmeHTTP) = try await readmeResponse
+        let (sums, sumsHTTP) = try await sumsResponse
+        guard (readmeHTTP as? HTTPURLResponse)?.statusCode == 200, (sumsHTTP as? HTTPURLResponse)?.statusCode == 200,
+              let firstLine = String(data: readme, encoding: .utf8)?.components(separatedBy: .newlines).first,
+              let match = firstLine.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression),
+              let checksums = String(data: sums, encoding: .utf8),
+              let line = checksums.components(separatedBy: .newlines).first(where: { $0.hasSuffix("  Clenzy-latest-mac-universal.dmg") }),
+              let hash = line.split(separator: " ").first, hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else {
+            throw URLError(.cannotParseResponse)
+        }
+        let latest = firstLine[match].replacingOccurrences(of: "Clenzy ", with: "")
+        return Release(version: latest, commit: sha, hash: String(hash))
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsViewModel
     @AppStorage("moveCleanupToTrash") private var reversible = true
@@ -112,32 +145,15 @@ struct SettingsView: View {
         updateMessage = "Checking for updates…"
         Task {
             do {
-                let api = URL(string: "https://api.github.com/repos/skyemain/Clenzy/commits/mac")!
-                let (commitData, response) = try await URLSession.shared.data(for: URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-                guard (response as? HTTPURLResponse)?.statusCode == 200,
-                      let json = try JSONSerialization.jsonObject(with: commitData) as? [String: Any],
-                      let sha = json["sha"] as? String, sha.range(of: #"^[a-f0-9]{40}$"#, options: .regularExpression) != nil else {
-                    throw URLError(.badServerResponse)
-                }
-                let base = "https://raw.githubusercontent.com/skyemain/Clenzy/" + sha + "/macos/release/"
-                async let readmeResponse = URLSession.shared.data(for: URLRequest(url: URL(string: base + "README.txt")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-                async let sumsResponse = URLSession.shared.data(for: URLRequest(url: URL(string: base + "SHA256SUMS.txt")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-                let (readme, readmeHTTP) = try await readmeResponse
-                let (sums, sumsHTTP) = try await sumsResponse
-                guard (readmeHTTP as? HTTPURLResponse)?.statusCode == 200, (sumsHTTP as? HTTPURLResponse)?.statusCode == 200,
-                      let firstLine = String(data: readme, encoding: .utf8)?.components(separatedBy: .newlines).first,
-                      let match = firstLine.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression),
-                      let checksums = String(data: sums, encoding: .utf8),
-                      let line = checksums.components(separatedBy: .newlines).first(where: { $0.hasSuffix("  Clenzy-latest-mac-universal.dmg") }),
-                      let hash = line.split(separator: " ").first, hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else {
-                    throw URLError(.cannotParseResponse)
-                }
-                let latest = firstLine[match].replacingOccurrences(of: "Clenzy ", with: "")
+                let release = try await ClenzyUpdateFeed.latest()
+                let latest = release.version
+                let sha = release.commit
+                let hash = release.hash
                 let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
                 if latest.compare(current, options: .numeric) == .orderedDescending {
                     availableVersion = latest
                     updateCommit = sha
-                    updateHash = String(hash)
+                    updateHash = hash
                     updateMessage = "Version " + latest + " is available."
                 } else {
                     updateMessage = "Clenzy is up to date."
