@@ -36,7 +36,7 @@ final class AppContainer: ObservableObject {
             defer { checkingForUpdate = false }
             let defaults = UserDefaults.standard
             let now = Date()
-            let lastCheck = defaults.object(forKey: "updates.lastAutomaticCheck") as? Date ?? .distantPast
+            let lastCheck = defaults.object(forKey: "updates.v2.lastAutomaticCheck") as? Date ?? .distantPast
             if now.timeIntervalSince(lastCheck) >= 86400 {
                 do {
                     let url = URL(string: "https://raw.githubusercontent.com/skyemain/Clenzy/mac/macos/release/README.txt")!
@@ -44,20 +44,20 @@ final class AppContainer: ObservableObject {
                     guard (response as? HTTPURLResponse)?.statusCode == 200,
                           let line = String(data: data, encoding: .utf8)?.components(separatedBy: .newlines).first,
                           let match = line.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression) else { return }
-                    defaults.set(line[match].replacingOccurrences(of: "Clenzy ", with: ""), forKey: "updates.latestVersion")
-                    defaults.set(now, forKey: "updates.lastAutomaticCheck")
+                    defaults.set(line[match].replacingOccurrences(of: "Clenzy ", with: ""), forKey: "updates.v2.latestVersion")
+                    defaults.set(now, forKey: "updates.v2.lastAutomaticCheck")
                 } catch { return }
             }
-            guard let latest = defaults.string(forKey: "updates.latestVersion"),
+            guard let latest = defaults.string(forKey: "updates.v2.latestVersion"),
                   let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                   latest.compare(current, options: .numeric) == .orderedDescending else { return }
-            let dismissed = defaults.object(forKey: "updates.remindAfter") as? Date ?? .distantPast
+            let dismissed = defaults.object(forKey: "updates.v2.remindAfter") as? Date ?? .distantPast
             if now >= dismissed { updateReminder = latest }
         }
     }
 
     func postponeUpdate() {
-        UserDefaults.standard.set(Date().addingTimeInterval(7 * 86400), forKey: "updates.remindAfter")
+        UserDefaults.standard.set(Date().addingTimeInterval(7 * 86400), forKey: "updates.v2.remindAfter")
         updateReminder = nil
     }
 
@@ -112,18 +112,28 @@ struct ClenzyApp: App {
                 .background(WindowProportions())
                 .preferredColorScheme(colorScheme)
                 .task { container.checkForUpdateOnLaunch() }
-                .alert("Clenzy update available", isPresented: Binding(
-                    get: { container.updateReminder != nil },
-                    set: { if !$0 && container.updateReminder != nil { container.postponeUpdate() } }
-                )) {
-                    Button("Update now") {
-                        container.updateReminder = nil
-                        UserDefaults.standard.set(true, forKey: "updates.checkWhenSettingsOpen")
-                        container.main.openSettings()
+                .overlay(alignment: .bottomTrailing) {
+                    if let version = container.updateReminder, !container.main.showSettings {
+                        HStack(spacing: 12) {
+                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(OpsTheme.mint)
+                            Text("Clenzy " + version + " available").font(.callout.weight(.semibold))
+                            Button("Update") {
+                                container.updateReminder = nil
+                                UserDefaults.standard.set(true, forKey: "updates.installWhenSettingsOpen")
+                                container.main.openSettings()
+                            }.buttonStyle(.borderedProminent).tint(OpsTheme.mintDeep)
+                            Button {
+                                container.postponeUpdate()
+                            } label: {
+                                Image(systemName: "xmark")
+                            }.buttonStyle(.plain).help("Remind me in 7 days")
+                        }
+                        .padding(12)
+                        .background(OpsTheme.card, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(OpsTheme.cardStroke))
+                        .shadow(radius: 8)
+                        .padding(20)
                     }
-                    Button("Remind me in 7 days", role: .cancel) { container.postponeUpdate() }
-                } message: {
-                    Text("Version " + (container.updateReminder ?? "") + " is ready to install.")
                 }
         }
         .windowStyle(.hiddenTitleBar)

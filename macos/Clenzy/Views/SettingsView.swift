@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var availableVersion: String?
     @State private var updateCommit: String?
     @State private var updateHash: String?
+    @State private var installAfterCheck = false
 
     var body: some View {
         ScrollView {
@@ -90,7 +91,11 @@ struct SettingsView: View {
         }
         }
         .onAppear {
-            if UserDefaults.standard.bool(forKey: "updates.checkWhenSettingsOpen") {
+            if UserDefaults.standard.bool(forKey: "updates.installWhenSettingsOpen") {
+                UserDefaults.standard.removeObject(forKey: "updates.installWhenSettingsOpen")
+                installAfterCheck = true
+                checkForUpdate()
+            } else if UserDefaults.standard.bool(forKey: "updates.checkWhenSettingsOpen") {
                 UserDefaults.standard.removeObject(forKey: "updates.checkWhenSettingsOpen")
                 checkForUpdate()
             }
@@ -139,6 +144,10 @@ struct SettingsView: View {
                 }
             } catch { updateMessage = "Couldn’t check for updates. Check your connection and try again." }
             updateBusy = false
+            if installAfterCheck {
+                installAfterCheck = false
+                if availableVersion != nil { downloadUpdate() }
+            }
         }
     }
 
