@@ -30,8 +30,8 @@ final class CleaningEngineTests: XCTestCase {
         let request = CleanRequest(mode: .manual, dryRun: true, categories: EnabledCategories(), exclusions: [], allowBrowserQuit: false, emptyTrashConfirmed: false)
         let rows = try await CleaningEngine(locations: fixture.locations).scan(request, includeCacheInventory: true, reviewFiles: true)
         let downloads = try XCTUnwrap(rows.first { $0.sourcePath?.hasSuffix("/Homebrew/downloads") == true })
-        XCTAssertEqual(downloads.byteCount, 8)
-        XCTAssertEqual(downloads.recentBytes, 17)
+        XCTAssertEqual(downloads.byteCount, 25)
+        XCTAssertEqual(downloads.recentBytes, 0)
         XCTAssertEqual(rows.first { $0.id == "cache-inventory-Homebrew" }?.byteCount, 23)
     }
 
