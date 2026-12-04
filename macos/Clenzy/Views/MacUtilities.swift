@@ -29,6 +29,7 @@ struct MacUtilities: View {
     @State private var adwareReport = ""
     let tool: String
     let memory: MemorySnapshot
+    var updatesChanged: ((Int?, Int?, Int?) -> Void)? = nil
     @State private var report = ""
     @AppStorage("monitor.daily") private var dailyScan = false
     @AppStorage("monitor.lowSpace") private var lowSpace = false
@@ -107,6 +108,7 @@ struct MacUtilities: View {
                             run(brew, ["outdated", "--cask", "--quiet"]) { result in
                                 if result.status == 0 {
                                     updates = result.text.split(separator: "\n").map(String.init).filter(Self.isCask)
+                                    updatesChanged?(nil, updates.count, nil)
                                     report = updates.isEmpty ? "No outdated casks reported." : "Choose an app to upgrade."
                                 }
                             }
@@ -116,6 +118,7 @@ struct MacUtilities: View {
                             Task {
                                 let result = await StoreUpdate.check()
                                 storeUpdates = result.items
+                                updatesChanged?(result.items.count, nil, result.failed)
                                 report = String(result.checked) + " checked · " + String(result.items.count) + " updates · " + String(result.failed) + " unavailable."
                                 busy = false
                             }
@@ -136,7 +139,7 @@ struct MacUtilities: View {
                             Button("Upgrade") {
                                 if let brew {
                                     run(brew, ["upgrade", "--cask", name]) { result in
-                                        if result.status == 0 { updates.removeAll { $0 == name } }
+                                        if result.status == 0 { updates.removeAll { $0 == name }; updatesChanged?(nil, updates.count, nil) }
                                     }
                                 }
                             }

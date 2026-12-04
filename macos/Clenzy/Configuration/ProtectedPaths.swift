@@ -58,6 +58,7 @@ enum ProtectedPaths {
     ]
 
     static func isReserved(_ url: URL) -> Bool {
+        if url.pathComponents.contains("com.apple.avconferenced") { return true }
         let name = url.lastPathComponent
         if reservedFileNames.contains(name) || reservedDirectoryNames.contains(name)
             || name.hasPrefix("Cookies.") || name.hasPrefix("Cookies-") {

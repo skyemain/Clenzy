@@ -180,7 +180,14 @@ struct MacOverview: View {
                             }.modifier(GlassCard())
                         }
                     }
-                    if MacUtilities.names.contains(selectedTool) { MacUtilities(tool: selectedTool, memory: model.memory).id(selectedTool) } else {
+                    if MacUtilities.names.contains(selectedTool) { MacUtilities(tool: selectedTool, memory: model.memory, updatesChanged: { store, casks, failed in
+                        let old = (summaries["App updates"] ?? "").components(separatedBy: " · ")
+                        let apple = store.map { "\($0) Apple/vendor updates" } ?? old.first ?? "Not checked"
+                        let brew = casks.map { "\($0) Homebrew" } ?? (old.count > 1 ? old[1] : "Homebrew not checked")
+                        let unavailable = failed.map { "\($0) lookups unavailable" } ?? (old.count > 2 ? old[2] : "")
+                        summaries["App updates"] = [apple, brew, unavailable].filter { !$0.isEmpty }.joined(separator: " · ")
+                        remember("App updates")
+                    }).id(selectedTool) } else {
                     if selectedTool == "Storage map" || selectedTool == "System data" {
                         storageBlocks
                     }
@@ -756,6 +763,9 @@ struct MacOverview: View {
                 }.value
                 guard scanID == requestID else { return }
                 securityResults = checks
+                let attention = checks.filter { $0.1.localizedCaseInsensitiveContains("disabled") || $0.1.contains("FileVault is Off") }.count
+                summaries["Security"] = "\(attention) to review · \(checks.filter { $0.1 == "Unavailable" }.count) unavailable"
+                remember("Security")
                 scanMessage = "Reported by macOS. Open System Settings to change protections."
                 scanning = false
             }
@@ -777,6 +787,12 @@ struct MacOverview: View {
             guard scanID == requestID else { return }
             findings = results.items.filter { !ScanContext.isExcluded($0.id, exclusions: exclusions) }
             scanMessage = results.message
+            if name != "Storage map" || folder == nil {
+                bars[name] = OverviewMetrics.segments(name, findings)
+                UserDefaults.standard.set(bars, forKey: "overview.bars")
+                summaries[name] = name == "Startup items" ? OverviewMetrics.startup(findings) : OverviewMetrics.summary(name, findings)
+                remember(name)
+            }
             scanning = false
         }
     }
