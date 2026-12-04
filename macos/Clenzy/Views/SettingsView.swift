@@ -89,6 +89,12 @@ struct SettingsView: View {
             }
         }
         }
+        .onAppear {
+            if UserDefaults.standard.bool(forKey: "updates.checkWhenSettingsOpen") {
+                UserDefaults.standard.removeObject(forKey: "updates.checkWhenSettingsOpen")
+                checkForUpdate()
+            }
+        }
         .toggleStyle(.switch)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

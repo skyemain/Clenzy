@@ -8,6 +8,8 @@ import SwiftUI
 final class AppContainer: ObservableObject {
     let settings: SettingsViewModel
     let main: MainViewModel
+    @Published var updateReminder: String?
+    private var checkingForUpdate = false
     private let shortcut = OpenWindowShortcut()
     private var subscriptions = Set<AnyCancellable>()
 
@@ -27,6 +29,38 @@ final class AppContainer: ObservableObject {
             self?.objectWillChange.send()
         }.store(in: &subscriptions)
     }
+    func checkForUpdateOnLaunch() {
+        guard !checkingForUpdate else { return }
+        checkingForUpdate = true
+        Task {
+            defer { checkingForUpdate = false }
+            let defaults = UserDefaults.standard
+            let now = Date()
+            let lastCheck = defaults.object(forKey: "updates.lastAutomaticCheck") as? Date ?? .distantPast
+            if now.timeIntervalSince(lastCheck) >= 86400 {
+                do {
+                    let url = URL(string: "https://raw.githubusercontent.com/skyemain/Clenzy/mac/macos/release/README.txt")!
+                    let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+                    guard (response as? HTTPURLResponse)?.statusCode == 200,
+                          let line = String(data: data, encoding: .utf8)?.components(separatedBy: .newlines).first,
+                          let match = line.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression) else { return }
+                    defaults.set(line[match].replacingOccurrences(of: "Clenzy ", with: ""), forKey: "updates.latestVersion")
+                    defaults.set(now, forKey: "updates.lastAutomaticCheck")
+                } catch { return }
+            }
+            guard let latest = defaults.string(forKey: "updates.latestVersion"),
+                  let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                  latest.compare(current, options: .numeric) == .orderedDescending else { return }
+            let dismissed = defaults.object(forKey: "updates.remindAfter") as? Date ?? .distantPast
+            if now >= dismissed { updateReminder = latest }
+        }
+    }
+
+    func postponeUpdate() {
+        UserDefaults.standard.set(Date().addingTimeInterval(7 * 86400), forKey: "updates.remindAfter")
+        updateReminder = nil
+    }
+
     private var measuring = false
 
     private func checkSchedule() {
@@ -77,6 +111,20 @@ struct ClenzyApp: App {
                 .frame(minWidth: 920, minHeight: 640)
                 .background(WindowProportions())
                 .preferredColorScheme(colorScheme)
+                .task { container.checkForUpdateOnLaunch() }
+                .alert("Clenzy update available", isPresented: Binding(
+                    get: { container.updateReminder != nil },
+                    set: { if !$0 && container.updateReminder != nil { container.postponeUpdate() } }
+                )) {
+                    Button("Update now") {
+                        container.updateReminder = nil
+                        UserDefaults.standard.set(true, forKey: "updates.checkWhenSettingsOpen")
+                        container.main.openSettings()
+                    }
+                    Button("Remind me in 7 days", role: .cancel) { container.postponeUpdate() }
+                } message: {
+                    Text("Version " + (container.updateReminder ?? "") + " is ready to install.")
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(initialWindowSize)
