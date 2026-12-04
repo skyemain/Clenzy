@@ -13,6 +13,8 @@ internal sealed class StorageExplorer : Forms.Form
     private readonly Forms.ComboBox _mode = new() { DropDownStyle = Forms.ComboBoxStyle.DropDownList, Width = 150 };
     private readonly Forms.Label _status = new() { Dock = Forms.DockStyle.Bottom, Height = 32 };
     private readonly Forms.FlowLayoutPanel _bar = new() { Dock = Forms.DockStyle.Top, Height = 68, AutoSize = true };
+    private readonly Forms.Panel _map = new() { Dock = Forms.DockStyle.Top, Height = 145 };
+    private readonly List<(Rectangle Area, Entry Entry)> _tiles = [];
     private readonly Stack<Entry> _parents = new();
     private CancellationTokenSource? _scan;
     private Entry? _current;
@@ -33,13 +35,33 @@ internal sealed class StorageExplorer : Forms.Form
         Button("Choose folder", () => { using var picker = new Forms.FolderBrowserDialog(); if (picker.ShowDialog(this) == Forms.DialogResult.OK) StartScan(picker.SelectedPath); });
         Button("Back", () => { if (_parents.TryPop(out var parent)) { _current = parent; RefreshItems(); } });
         Button("Select extra copies", SelectExtras);
+        Button("Recycle selected", RecycleSelected);
+        Button("Refresh", () => { if (_root != null) StartScan(_root.Info.FullName); });
         Button("Show in Explorer", Reveal);
         Button("Recycle Bin", () => Open("shell:RecycleBinFolder"));
         Button("Installed apps", () => Open("ms-settings:appsfeatures"));
         Button("Cloud files", () => { var cloud = Environment.GetEnvironmentVariable("OneDrive"); if (Directory.Exists(cloud)) Open(cloud); else _status.Text = "Choose your cloud folder in File Explorer to manage offline copies."; });
         _mode.SelectedIndexChanged += (_, _) => RefreshItems();
         _items.DoubleClick += (_, _) => { if (_items.SelectedItems.Count == 0) return; var item = (Entry)_items.SelectedItems[0].Tag!; if (item.Children != null && _current != null) { _parents.Push(_current); _current = item; RefreshItems(); } else Reveal(); };
-        Controls.Add(_items); Controls.Add(_status); Controls.Add(_bar);
+        _map.Paint += (_, e) => DrawMap(e.Graphics);
+        _map.Resize += (_, _) => _map.Invalidate();
+        _map.MouseClick += (_, e) =>
+        {
+            foreach (var tile in _tiles.Where(t => t.Area.Contains(e.Location)))
+            {
+                if (tile.Entry.Children != null && _current != null)
+                {
+                    _parents.Push(_current); _current = tile.Entry; RefreshItems();
+                }
+                else
+                {
+                    foreach (Forms.ListViewItem row in _items.Items)
+                        if (Equals(row.Tag, tile.Entry)) { row.Selected = true; row.EnsureVisible(); break; }
+                }
+                break;
+            }
+        };
+        Controls.Add(_items); Controls.Add(_map); Controls.Add(_status); Controls.Add(_bar);
         FormClosed += (_, _) => _scan?.Cancel();
         Shown += (_, _) => StartScan(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
     }
@@ -105,6 +127,8 @@ internal sealed class StorageExplorer : Forms.Form
         _scan?.Cancel();
         using var operation = new CancellationTokenSource(); _scan = operation;
         var folder = _current; int mode = _mode.SelectedIndex;
+        _map.Visible = mode == 0;
+        _map.Invalidate();
         _items.Items.Clear(); _status.Text = "Reading " + folder.Info.FullName;
         try
         {
@@ -158,6 +182,69 @@ internal sealed class StorageExplorer : Forms.Form
         }
         IEnumerable<Entry> result = mode switch { 1 => files.Where(f => f.Bytes >= 100L << 20 || f.Info.LastWriteTimeUtc < DateTime.UtcNow.AddYears(-1)), 4 => files.Where(f => Videos.Contains(f.Info.Extension)), _ => folder.Children ?? [] };
         return result.OrderByDescending(f => f.Bytes).ToArray();
+    }
+
+    private void DrawMap(Graphics graphics)
+    {
+        _tiles.Clear();
+        var entries = _current?.Children?.Where(e => e.Bytes > 0).OrderByDescending(e => e.Bytes).ToArray();
+        if (entries == null || entries.Length == 0) return;
+        Layout(0, entries.Length, _map.ClientRectangle, entries.Sum(e => (double)e.Bytes));
+
+        void Layout(int start, int end, Rectangle area, double bytes)
+        {
+            if (area.Width < 2 || area.Height < 2) return;
+            if (end - start == 1)
+            {
+                var entry = entries[start];
+                area.Inflate(-1, -1);
+                Color[] colors = [Color.LightSeaGreen, Color.SkyBlue, Color.Plum, Color.SandyBrown];
+                using var brush = new SolidBrush(colors[start % colors.Length]);
+                graphics.FillRectangle(brush, area);
+                if (area.Width > 48 && area.Height > 20)
+                    Forms.TextRenderer.DrawText(graphics, entry.Info.Name, Font, area, Color.Black, Forms.TextFormatFlags.EndEllipsis | Forms.TextFormatFlags.VerticalCenter);
+                _tiles.Add((area, entry)); return;
+            }
+            int split = start + 1;
+            double first = entries[start].Bytes;
+            while (split < end - 1 && first + entries[split].Bytes / 2d < bytes / 2d) first += entries[split++].Bytes;
+            var a = area; var b = area;
+            if (area.Width >= area.Height) { a.Width = (int)Math.Round(area.Width * first / bytes); b.X += a.Width; b.Width -= a.Width; }
+            else { a.Height = (int)Math.Round(area.Height * first / bytes); b.Y += a.Height; b.Height -= a.Height; }
+            Layout(start, split, a, first); Layout(split, end, b, bytes - first);
+        }
+    }
+
+    private void RecycleSelected()
+    {
+        var rows = _items.SelectedItems.Cast<Forms.ListViewItem>().Select(r => (Entry)r.Tag!).ToArray();
+        if (_root == null || rows.Length == 0 || rows.Any(e => e.Children != null))
+        { _status.Text = "Select files to recycle."; return; }
+        var all = _items.Items.Cast<Forms.ListViewItem>().Select(r => (Entry)r.Tag!).ToArray();
+        if (rows.Where(e => e.Group.Length > 0).GroupBy(e => e.Group).Any(g => all.Count(e => e.Group == g.Key) <= g.Count()))
+        { _status.Text = "Keep at least one file in each group."; return; }
+        if (Forms.MessageBox.Show(this, $"Move {rows.Length} selected files to the Recycle Bin?", "Review selection", Forms.MessageBoxButtons.OKCancel) != Forms.DialogResult.OK) return;
+        int skipped = 0;
+        foreach (var row in rows)
+        {
+            try
+            {
+                var file = new FileInfo(row.Info.FullName);
+                if (!file.Exists || file.Length != row.Bytes || file.LastWriteTimeUtc != row.Info.LastWriteTimeUtc ||
+                    (file.Attributes & (FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Offline)) != 0 ||
+                    new DriveInfo(Path.GetPathRoot(file.FullName)!).DriveType != DriveType.Fixed) { skipped++; continue; }
+                bool linked = false;
+                for (var parent = file.Directory; parent != null; parent = parent.Parent)
+                    if ((parent.Attributes & FileAttributes.ReparsePoint) != 0) { linked = true; break; }
+                if (linked) { skipped++; continue; }
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(file.FullName, Microsoft.VisualBasic.FileIO.UIOption.AllDialogs,
+                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) when (Unavailable(ex)) { skipped++; }
+        }
+        if (skipped > 0) Forms.MessageBox.Show(this, $"{skipped} changed or unavailable files were skipped.");
+        StartScan(_root.Info.FullName);
     }
 
     private void SelectExtras()
