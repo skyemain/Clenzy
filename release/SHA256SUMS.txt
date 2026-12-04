@@ -1,1 +1,1 @@
-a314537cacf01b6371a08b328a61f5df833a6df659124c6c3e8e71ffed51a1c8  Clenzy-1.0.5-win-x64.exe
+1326eed5e0ff99dc7b6cfbc92712d7c62be9a6ce88fadbe59b8d539393215c91  Clenzy-1.0.6-win-x64.exe
