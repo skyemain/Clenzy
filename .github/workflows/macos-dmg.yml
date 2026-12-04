@@ -102,4 +102,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create mac-v1.0.2 macos/release/Clenzy-1.0.2-mac-universal.dmg macos/release/SHA256SUMS.txt --target '${{ github.sha }}' --title 'Clenzy 1.0.2 for macOS' --latest --notes 'Fixes quitting and restarting with Cleaning Access open. Routine skipped-file counts no longer clutter completion results; permission issues and errors remain visible. Universal macOS 13+ DMG, ad-hoc signed and not notarized.'
+          gh release create "mac-build-${GITHUB_SHA:0:12}" macos/release/Clenzy-1.0.2-mac-universal.dmg macos/release/SHA256SUMS.txt --target '${{ github.sha }}' --title 'Clenzy for macOS' --latest --notes 'Universal macOS build for Apple silicon and Intel.'
