@@ -27,12 +27,13 @@ struct StoreUpdate: Identifiable, Sendable {
             for url in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
                 guard url.pathExtension == "app", let bundle = Bundle(url: url),
                       let id = bundle.bundleIdentifier, seen.insert(id).inserted,
-                      let current = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { continue }
+                      let plist = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
+                      let current = plist["CFBundleShortVersionString"] as? String else { continue }
                 if bundle.appStoreReceiptURL.map({ fm.fileExists(atPath: $0.path) }) != true {
                     guard let raw = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String,
                           let feed = URL(string: raw), feed.scheme == "https", feed.host != nil else { continue }
                     do {
-                        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: feed, timeoutInterval: 8))
+                        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8))
                         guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.scheme == "https",
                               let latest = VendorFeed.latest(data) else { failed += 1; continue }
                         checked += 1
@@ -46,7 +47,7 @@ struct StoreUpdate: Identifiable, Sendable {
                 address.queryItems = [URLQueryItem(name: "bundleId", value: id), URLQueryItem(name: "entity", value: "macSoftware")]
                 guard let endpoint = address.url else { continue }
                 do {
-                    let (data, response) = try await URLSession.shared.data(for: URLRequest(url: endpoint, timeoutInterval: 12))
+                    let (data, response) = try await URLSession.shared.data(for: URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12))
                     guard (response as? HTTPURLResponse)?.statusCode == 200,
                           let entry = try JSONDecoder().decode(Lookup.self, from: data).results.first(where: { $0.bundleId == id }) else { failed += 1; continue }
                     checked += 1

@@ -114,14 +114,7 @@ struct MacUtilities: View {
                             }
                         }
                         Button("Check Apple and vendor feeds") {
-                            busy = true
-                            Task {
-                                let result = await StoreUpdate.check()
-                                storeUpdates = result.items
-                                updatesChanged?(result.items.count, nil, result.failed)
-                                report = String(result.checked) + " checked · " + String(result.items.count) + " updates · " + String(result.failed) + " unavailable."
-                                busy = false
-                            }
+                            checkStoreUpdates()
                         }
                     }
                     ForEach(storeUpdates) { app in
@@ -202,6 +195,9 @@ struct MacUtilities: View {
                 if !report.isEmpty { Text(report).font(.system(.caption, design: .monospaced)).textSelection(.enabled) }
             }.frame(maxWidth: .infinity, alignment: .leading).modifier(GlassCard()).disabled(busy)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if tool == "App updates", !busy { checkStoreUpdates() }
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard tool == "File shredder", !busy, !confirming else { return false }
             for url in urls where !dropped.contains(where: { $0.url == url }) {
@@ -209,6 +205,18 @@ struct MacUtilities: View {
                 else { report = "Only regular files with one local path can be shredded." }
             }
             return true
+        }
+    }
+
+    private func checkStoreUpdates() {
+        guard !busy else { return }
+        busy = true
+        Task {
+            let result = await StoreUpdate.check()
+            storeUpdates = result.items
+            updatesChanged?(result.items.count, nil, result.failed)
+            report = String(result.checked) + " checked · " + String(result.items.count) + " updates · " + String(result.failed) + " unavailable."
+            busy = false
         }
     }
 
