@@ -52,18 +52,32 @@ public partial class MainWindow : Window
     private void StorageClick(object sender, RoutedEventArgs e)
     {
         if (_viewModel.IsBusy) return;
-        var explorer = new Views.StorageExplorer { TopLevel = false, FormBorderStyle = System.Windows.Forms.FormBorderStyle.None };
-        ToolsHost.Content = new System.Windows.Forms.Integration.WindowsFormsHost { Child = explorer };
         ToolsSurface.Visibility = Visibility.Visible;
-        explorer.Show();
+        ShowOverview();
+    }
+
+    private void ShowOverview()
+    {
+        ToolsTitle.Text = "Your PC overview";
+        ToolsHost.Content = new Views.PcOverview(
+            (title, mode, path) =>
+            {
+                ToolsTitle.Text = title;
+                ToolsHost.Content = new Views.StorageExplorer(mode, path);
+            },
+            () => { CloseTools(this, new RoutedEventArgs()); DebloatClick(this, new RoutedEventArgs()); },
+            () => CloseTools(this, new RoutedEventArgs()));
     }
 
     private void CloseTools(object sender, RoutedEventArgs e)
     {
+        if (ToolsHost.Content is Views.StorageExplorer)
+        {
+            ShowOverview();
+            return;
+        }
         ToolsSurface.Visibility = Visibility.Collapsed;
-        var host = (System.Windows.Forms.Integration.WindowsFormsHost)ToolsHost.Content;
         ToolsHost.Content = null;
-        host.Dispose();
     }
 
     private void DebloatClick(object sender, RoutedEventArgs e)

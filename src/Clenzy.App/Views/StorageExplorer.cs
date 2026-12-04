@@ -1,20 +1,23 @@
 using System.Diagnostics;
-using System.Drawing;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Image = System.Drawing.Image;
+using Bitmap = System.Drawing.Bitmap;
 using System.IO;
 using System.Security.Cryptography;
 using Forms = System.Windows.Forms;
 
 namespace Clenzy.App.Views;
 
-internal sealed class StorageExplorer : Forms.Form
+internal sealed class StorageExplorer : UserControl
 {
     private sealed record Entry(FileSystemInfo Info, long Bytes, List<Entry>? Children = null, string Group = "");
-    private readonly Forms.ListView _items = new() { Dock = Forms.DockStyle.Fill, View = Forms.View.Details, FullRowSelect = true, MultiSelect = true };
-    private readonly Forms.ComboBox _mode = new() { DropDownStyle = Forms.ComboBoxStyle.DropDownList, Width = 150 };
-    private readonly Forms.Label _status = new() { Dock = Forms.DockStyle.Bottom, Height = 32 };
-    private readonly Forms.FlowLayoutPanel _bar = new() { Dock = Forms.DockStyle.Top, Height = 68, AutoSize = true };
-    private readonly Forms.Panel _map = new() { Dock = Forms.DockStyle.Top, Height = 145 };
-    private readonly List<(Rectangle Area, Entry Entry)> _tiles = [];
+    private readonly ListBox _items = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new Thickness(0) };
+    private readonly TextBlock _status = new() { Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly WrapPanel _bar = new() { Margin = new Thickness(0, 0, 0, 10) };
+    private readonly Canvas _map = new() { Height = 190, ClipToBounds = true, Margin = new Thickness(0, 0, 0, 12) };
+    private readonly int _mode;
     private readonly Stack<Entry> _parents = new();
     private CancellationTokenSource? _scan;
     private Entry? _current;
@@ -23,21 +26,18 @@ internal sealed class StorageExplorer : Forms.Form
     private static readonly HashSet<string> Photos = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".bmp" };
     private static readonly HashSet<string> Videos = new(StringComparer.OrdinalIgnoreCase) { ".mov", ".mp4", ".mkv", ".avi", ".wmv" };
 
-    public StorageExplorer()
+    public StorageExplorer(int mode, string? initialPath = null)
     {
-        Text = "Storage overview"; Width = 1100; Height = 700;
-        StartPosition = Forms.FormStartPosition.CenterParent;
-        _items.Columns.Add("Name", 255); _items.Columns.Add("Size", 100);
-        _items.Columns.Add("Share / group", 140); _items.Columns.Add("Location", 540);
-        _mode.Items.AddRange(["Folders", "Large or old files", "Exact duplicates", "Similar photos", "Videos", "Developer folders"]);
-        _mode.SelectedIndex = 0;
-        _bar.Controls.Add(_mode);
-        Button("Choose folder", () => { using var picker = new Forms.FolderBrowserDialog(); if (picker.ShowDialog(this) == Forms.DialogResult.OK) StartScan(picker.SelectedPath); });
+        _mode = mode;
+        _items.SetResourceReference(BackgroundProperty, "CardBrush");
+        VirtualizingPanel.SetIsVirtualizing(_items, true);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_items, ScrollBarVisibility.Disabled);
+        Button("Choose folder", () => { using var picker = new Forms.FolderBrowserDialog(); if (picker.ShowDialog() == Forms.DialogResult.OK) StartScan(picker.SelectedPath); });
         Button("Back", () => { if (_parents.TryPop(out var parent)) { _current = parent; RefreshItems(); } });
-        Button("Select extra copies", SelectExtras);
-        Button("Preview photo", () =>
+        if (mode is 2 or 3) Button("Select extra copies", SelectExtras);
+        if (mode == 3) Button("Preview photo", () =>
         {
-            if (_items.SelectedItems.Count != 1 || _items.SelectedItems[0].Tag is not Entry photo || !Photos.Contains(photo.Info.Extension))
+            if (_items.SelectedItems.Count != 1 || _items.SelectedItems[0] is not ListBoxItem { Tag: Entry photo } || !Photos.Contains(photo.Info.Extension))
             { _status.Text = "Select one photo to preview."; return; }
             try
             {
@@ -45,84 +45,66 @@ internal sealed class StorageExplorer : Forms.Form
                 using var image = Image.FromStream(input);
                 using var preview = new Forms.Form { Text = photo.Info.Name, Width = 760, Height = 600 };
                 preview.Controls.Add(new Forms.PictureBox { Image = image, Dock = Forms.DockStyle.Fill, SizeMode = Forms.PictureBoxSizeMode.Zoom });
-                preview.ShowDialog(this);
+                preview.ShowDialog();
             }
             catch (Exception ex) when (Unavailable(ex) || ex is ArgumentException or OutOfMemoryException) { _status.Text = "Preview unavailable."; }
         });
         Button("Recycle selected", RecycleSelected);
         Button("Refresh", () => { if (_root != null) StartScan(_root.Info.FullName); });
         Button("Show in Explorer", Reveal);
-        Button("Recycle Bin", () => Open("shell:RecycleBinFolder"));
-        Button("Updates and security", () => { using var view = new PcUpdates(); view.ShowDialog(this); });
-        Button("Installed apps", () => AppInventory.Show(this, StartScan));
-        Button("Cloud files", OpenCloudFolders);
-        _mode.SelectedIndexChanged += (_, _) => RefreshItems();
-        _items.DoubleClick += (_, _) => { if (_items.SelectedItems.Count == 0) return; var item = (Entry)_items.SelectedItems[0].Tag!; if (item.Children != null && _current != null) { _parents.Push(_current); _current = item; if (_mode.SelectedIndex != 0) _mode.SelectedIndex = 0; else RefreshItems(); } else Reveal(); };
-        _map.Paint += (_, e) => DrawMap(e.Graphics);
-        _map.Resize += (_, _) => _map.Invalidate();
-        _map.MouseClick += (_, e) =>
+        _items.MouseDoubleClick += (_, _) =>
         {
-            foreach (var tile in _tiles.Where(t => t.Area.Contains(e.Location)))
-            {
-                if (tile.Entry.Children != null && _current != null)
-                {
-                    _parents.Push(_current); _current = tile.Entry; RefreshItems();
-                }
-                else
-                {
-                    foreach (Forms.ListViewItem row in _items.Items)
-                        if (Equals(row.Tag, tile.Entry)) { row.Selected = true; row.EnsureVisible(); break; }
-                }
-                break;
-            }
+            if (_items.SelectedItem is ListBoxItem { Tag: Entry item }) OpenEntry(item);
         };
-        if (ThemeManager.IsDark)
+        _items.KeyDown += (_, e) =>
         {
-            BackColor = Color.FromArgb(15, 28, 25);
-            ForeColor = Color.FromArgb(225, 255, 246);
-            _items.BackColor = Color.FromArgb(22, 39, 34);
-            _items.ForeColor = ForeColor;
-            foreach (Forms.Control control in _bar.Controls)
-            {
-                control.BackColor = _items.BackColor;
-                control.ForeColor = ForeColor;
-                if (control is Forms.Button button) button.FlatStyle = Forms.FlatStyle.Flat;
-            }
-        }
-        Controls.Add(_items); Controls.Add(_map); Controls.Add(_status); Controls.Add(_bar);
-        Disposed += (_, _) => _scan?.Cancel();
-        Shown += (_, _) => StartScan(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            if (e.Key == System.Windows.Input.Key.Enter && _items.SelectedItem is ListBoxItem { Tag: Entry item }) OpenEntry(item);
+        };
+        _map.SizeChanged += (_, _) => DrawMap();
+        var layout = new DockPanel();
+        DockPanel.SetDock(_bar, Dock.Top);
+        DockPanel.SetDock(_map, Dock.Top);
+        DockPanel.SetDock(_status, Dock.Bottom);
+        layout.Children.Add(_bar);
+        layout.Children.Add(_map);
+        layout.Children.Add(_status);
+        layout.Children.Add(_items);
+        Content = layout;
+        Loaded += (_, _) => StartScan(initialPath ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        Unloaded += (_, _) => _scan?.Cancel();
+    }
+
+    private void OpenEntry(Entry entry)
+    {
+        if (entry.Children == null) { Reveal(); return; }
+        if (_current == null) return;
+        _parents.Push(_current);
+        _current = entry;
+        RefreshItems();
     }
 
     private void Button(string label, Action action)
     {
-        var button = new Forms.Button { Text = label, AutoSize = true };
-        button.Click += (_, _) => action(); _bar.Controls.Add(button);
+        var button = new Button { Content = label, Margin = new Thickness(0, 0, 8, 6) };
+        button.Click += (_, _) => action();
+        _bar.Children.Add(button);
     }
 
     private static void Open(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-    private void OpenCloudFolders()
+    internal static void OpenCloudFolders()
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var paths = new[] { Environment.GetEnvironmentVariable("OneDrive"), Environment.GetEnvironmentVariable("OneDriveConsumer"),
-            Environment.GetEnvironmentVariable("OneDriveCommercial"), Path.Combine(home, "Dropbox"), Path.Combine(home, "Google Drive") }
-            .OfType<string>().Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
-        var menu = new Forms.ContextMenuStrip();
-        menu.Closed += (_, _) => BeginInvoke(new Action(menu.Dispose));
-        foreach (var path in paths) menu.Items.Add(Path.GetFileName(path), null, (_, _) => Open(path));
-        menu.Items.Add("Choose another cloud folder…", null, (_, _) =>
+        using var picker = new Forms.FolderBrowserDialog
         {
-            using var picker = new Forms.FolderBrowserDialog();
-            if (picker.ShowDialog(this) == Forms.DialogResult.OK) Open(picker.SelectedPath);
-        });
-        _status.Text = "In Explorer, right-click a synced item and choose the provider’s online-only or free-up-space action.";
-        menu.Show(Forms.Cursor.Position);
+            Description = "Choose your synced folder to manage offline copies in Explorer.",
+            SelectedPath = Environment.GetEnvironmentVariable("OneDrive") ?? ""
+        };
+        if (picker.ShowDialog() == Forms.DialogResult.OK) Open(picker.SelectedPath);
     }
 
     private void Reveal()
     {
         if (_items.SelectedItems.Count != 1) { _status.Text = "Select one file or folder."; return; }
-        var entry = (Entry)_items.SelectedItems[0].Tag!;
+        var entry = (Entry)((ListBoxItem)_items.SelectedItems[0]!).Tag!;
         Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + entry.Info.FullName + "\"") { UseShellExecute = false })?.Dispose();
     }
 
@@ -172,21 +154,30 @@ internal sealed class StorageExplorer : Forms.Form
         if (_current == null) return;
         _scan?.Cancel();
         using var operation = new CancellationTokenSource(); _scan = operation;
-        var folder = _current; int mode = _mode.SelectedIndex;
-        _map.Visible = mode == 0;
-        _map.Invalidate();
+        var folder = _current; int mode = _mode;
+        _map.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DrawMap();
         _items.Items.Clear(); _status.Text = "Reading " + folder.Info.FullName;
         try
         {
             var rows = await Task.Run(() => Results(folder, mode, operation.Token));
             if (operation.IsCancellationRequested) return;
-            _items.BeginUpdate();
-            try
+            foreach (var entry in rows)
             {
-                foreach (var e in rows)
-                    _items.Items.Add(new Forms.ListViewItem([e.Info.Name, FormatBytes(e.Bytes), e.Group.Length > 0 ? e.Group : $"{(double)e.Bytes / Math.Max(1, folder.Bytes):P1}", e.Info.FullName]) { Tag = e });
+                var details = new DockPanel { LastChildFill = true };
+                var size = new TextBlock { Text = FormatBytes(entry.Bytes), Width = 100, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(size, Dock.Right);
+                details.Children.Add(size);
+                var labels = new StackPanel();
+                labels.Children.Add(new TextBlock { Text = entry.Info.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                var path = new TextBlock { Text = entry.Group.Length == 0 ? entry.Info.FullName : entry.Group + " · " + entry.Info.FullName,
+                    FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+                path.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+                labels.Children.Add(path);
+                details.Children.Add(labels);
+                _items.Items.Add(new ListBoxItem { Content = details, Tag = entry, ToolTip = entry.Info.FullName,
+                    Padding = new Thickness(14, 8, 14, 8), HorizontalContentAlignment = HorizontalAlignment.Stretch });
             }
-            finally { _items.EndUpdate(); }
             _status.Text = $"{folder.Info.FullName}   •   {FormatBytes(folder.Bytes)} measured   •   {rows.Length:N0} results   •   {_skipped:N0} skipped in scan";
         }
         catch (OperationCanceledException) { }
@@ -239,46 +230,58 @@ internal sealed class StorageExplorer : Forms.Form
         return result.OrderByDescending(f => f.Bytes).ToArray();
     }
 
-    private void DrawMap(Graphics graphics)
+    private void DrawMap()
     {
-        _tiles.Clear();
-        var entries = _current?.Children?.Where(e => e.Bytes > 0).OrderByDescending(e => e.Bytes).ToArray();
-        if (entries == null || entries.Length == 0) return;
-        Layout(0, entries.Length, _map.ClientRectangle, entries.Sum(e => (double)e.Bytes));
+        _map.Children.Clear();
+        var entries = _current?.Children?.Where(e => e.Bytes > 0).OrderByDescending(e => e.Bytes).Take(40).ToArray();
+        if (entries is not { Length: > 0 }) return;
+        Color[] colors = [Color.FromRgb(45, 233, 182), Color.FromRgb(97, 203, 250), Color.FromRgb(195, 165, 254), Color.FromRgb(255, 185, 110)];
+        Layout(0, entries.Length, new Rect(0, 0, _map.ActualWidth, _map.ActualHeight), entries.Sum(e => (double)e.Bytes));
 
-        void Layout(int start, int end, Rectangle area, double bytes)
+        void Layout(int start, int end, Rect area, double bytes)
         {
-            if (area.Width < 2 || area.Height < 2) return;
+            if (area.Width < 9 || area.Height < 9) return;
             if (end - start == 1)
             {
                 var entry = entries[start];
-                area.Inflate(-1, -1);
-                Color[] colors = [Color.LightSeaGreen, Color.SkyBlue, Color.Plum, Color.SandyBrown];
-                using var brush = new SolidBrush(colors[start % colors.Length]);
-                graphics.FillRectangle(brush, area);
-                if (area.Width > 48 && area.Height > 20)
-                    Forms.TextRenderer.DrawText(graphics, entry.Info.Name, Font, area, Color.Black, Forms.TextFormatFlags.EndEllipsis | Forms.TextFormatFlags.VerticalCenter);
-                _tiles.Add((area, entry)); return;
+                var tile = new Button { Width = area.Width - 4, Height = area.Height - 4,
+                    Background = new SolidColorBrush(colors[start % colors.Length]), Foreground = Brushes.Black,
+                    ToolTip = $"{entry.Info.Name} · {FormatBytes(entry.Bytes)}",
+                    Content = area.Width > 90 && area.Height > 32 ? $"{entry.Info.Name}  ·  {FormatBytes(entry.Bytes)}" : "" };
+                System.Windows.Automation.AutomationProperties.SetName(tile, entry.Info.Name);
+                tile.Click += (_, _) =>
+                {
+                    if (entry.Children != null) OpenEntry(entry);
+                    else if (_items.Items.Cast<ListBoxItem>().FirstOrDefault(row => Equals(row.Tag, entry)) is { } row)
+                    {
+                        _items.SelectedItem = row;
+                        _items.ScrollIntoView(row);
+                    }
+                };
+                Canvas.SetLeft(tile, area.X);
+                Canvas.SetTop(tile, area.Y);
+                _map.Children.Add(tile);
+                return;
             }
             int split = start + 1;
             double first = entries[start].Bytes;
             while (split < end - 1 && first + entries[split].Bytes / 2d < bytes / 2d) first += entries[split++].Bytes;
             var a = area; var b = area;
-            if (area.Width >= area.Height) { a.Width = (int)Math.Round(area.Width * first / bytes); b.X += a.Width; b.Width -= a.Width; }
-            else { a.Height = (int)Math.Round(area.Height * first / bytes); b.Y += a.Height; b.Height -= a.Height; }
+            if (area.Width >= area.Height) { a.Width = area.Width * first / bytes; b.X += a.Width; b.Width -= a.Width; }
+            else { a.Height = area.Height * first / bytes; b.Y += a.Height; b.Height -= a.Height; }
             Layout(start, split, a, first); Layout(split, end, b, bytes - first);
         }
     }
 
     private void RecycleSelected()
     {
-        var rows = _items.SelectedItems.Cast<Forms.ListViewItem>().Select(r => (Entry)r.Tag!).ToArray();
+        var rows = _items.SelectedItems.Cast<ListBoxItem>().Select(r => (Entry)r.Tag!).ToArray();
         if (_root == null || rows.Length == 0 || rows.Any(e => e.Children != null))
         { _status.Text = "Select files to recycle."; return; }
-        var all = _items.Items.Cast<Forms.ListViewItem>().Select(r => (Entry)r.Tag!).ToArray();
+        var all = _items.Items.Cast<ListBoxItem>().Select(r => (Entry)r.Tag!).ToArray();
         if (rows.Where(e => e.Group.Length > 0).GroupBy(e => e.Group).Any(g => all.Count(e => e.Group == g.Key) <= g.Count()))
         { _status.Text = "Keep at least one file in each group."; return; }
-        if (Forms.MessageBox.Show(this, $"Move {rows.Length} selected files to the Recycle Bin?", "Review selection", Forms.MessageBoxButtons.OKCancel) != Forms.DialogResult.OK) return;
+        if (Forms.MessageBox.Show($"Move {rows.Length} selected files to the Recycle Bin?", "Review selection", Forms.MessageBoxButtons.OKCancel) != Forms.DialogResult.OK) return;
         int skipped = 0;
         foreach (var row in rows)
         {
@@ -297,15 +300,15 @@ internal sealed class StorageExplorer : Forms.Form
             catch (OperationCanceledException) { break; }
             catch (Exception ex) when (Unavailable(ex)) { skipped++; }
         }
-        if (skipped > 0) Forms.MessageBox.Show(this, $"{skipped} changed or unavailable files were skipped.");
+        if (skipped > 0) Forms.MessageBox.Show($"{skipped} changed or unavailable files were skipped.");
         StartScan(_root.Info.FullName);
     }
 
     private void SelectExtras()
     {
-        if (_mode.SelectedIndex is not (2 or 3)) { _status.Text = "Choose Exact duplicates or Similar photos first."; return; }
+        if (_mode is not (2 or 3)) { _status.Text = "Choose Exact duplicates or Similar photos first."; return; }
         var keep = new HashSet<string>();
-        foreach (Forms.ListViewItem row in _items.Items) row.Selected = !keep.Add(((Entry)row.Tag!).Group);
+        foreach (ListBoxItem row in _items.Items) row.IsSelected = !keep.Add(((Entry)row.Tag!).Group);
         _items.Focus(); _status.Text = $"{_items.SelectedItems.Count} extra copies selected. One copy per group is kept.";
     }
 }

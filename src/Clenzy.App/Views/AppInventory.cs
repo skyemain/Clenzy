@@ -6,7 +6,7 @@ namespace Clenzy.App.Views;
 
 internal static class AppInventory
 {
-    internal static void Show(Forms.Form owner, Action<string> inspect)
+    internal static void Show(Forms.Form? owner, Action<string> inspect)
     {
         using var dialog = new Forms.Form { Text = "Installed apps and storage", Width = 920, Height = 570 };
         var apps = new Forms.ListView { Dock = Forms.DockStyle.Fill, View = Forms.View.Details, FullRowSelect = true };
