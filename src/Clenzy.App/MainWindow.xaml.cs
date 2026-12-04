@@ -24,6 +24,11 @@ public partial class MainWindow : Window
             // Opaque composition avoids rectangular backdrop artifacts on Windows GPUs.
         };
         ThemeManager.ThemeChanged += (_, dark) => ApplyTitleBarTheme(dark);
+        Loaded += async (_, _) =>
+        {
+            try { UpdateBadge.Visibility = await Services.WindowsUpdates.Check(false) != null ? Visibility.Visible : Visibility.Collapsed; }
+            catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        };
         PreviewKeyDown += OnPreviewKeyDown;
         StateChanged += OnStateChanged;
         Closing += OnClosing;

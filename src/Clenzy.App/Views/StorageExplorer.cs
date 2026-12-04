@@ -98,7 +98,7 @@ internal sealed class StorageExplorer : Forms.Form
     }
 
     private static IEnumerable<Entry> Files(Entry node) => node.Children == null ? [node] : node.Children.SelectMany(Files);
-    private static string Size(long bytes) => bytes >= 1L << 30 ? $"{bytes / 1073741824d:N1} GB" : bytes >= 1L << 20 ? $"{bytes / 1048576d:N1} MB" : $"{bytes:N0} B";
+    private static string FormatBytes(long bytes) => bytes >= 1L << 30 ? $"{bytes / 1073741824d:N1} GB" : bytes >= 1L << 20 ? $"{bytes / 1048576d:N1} MB" : $"{bytes:N0} B";
     private async void RefreshItems()
     {
         if (_current == null) return;
@@ -114,10 +114,10 @@ internal sealed class StorageExplorer : Forms.Form
             try
             {
                 foreach (var e in rows)
-                    _items.Items.Add(new Forms.ListViewItem([e.Info.Name, Size(e.Bytes), e.Group.Length > 0 ? e.Group : $"{(double)e.Bytes / Math.Max(1, folder.Bytes):P1}", e.Info.FullName]) { Tag = e });
+                    _items.Items.Add(new Forms.ListViewItem([e.Info.Name, FormatBytes(e.Bytes), e.Group.Length > 0 ? e.Group : $"{(double)e.Bytes / Math.Max(1, folder.Bytes):P1}", e.Info.FullName]) { Tag = e });
             }
             finally { _items.EndUpdate(); }
-            _status.Text = $"{folder.Info.FullName}   •   {Size(folder.Bytes)} measured   •   {rows.Length:N0} results   •   {_skipped:N0} skipped in scan";
+            _status.Text = $"{folder.Info.FullName}   •   {FormatBytes(folder.Bytes)} measured   •   {rows.Length:N0} results   •   {_skipped:N0} skipped in scan";
         }
         catch (OperationCanceledException) { }
         finally { if (_scan == operation) _scan = null; }

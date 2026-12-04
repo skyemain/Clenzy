@@ -33,6 +33,7 @@
                            FontSize="11" Margin="10,2,0,0" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="UpdateBadge" Content="Update available" Margin="0,0,8,0" Visibility="Collapsed" Command="{Binding OpenSettingsCommand}"/>
             <Button Content="Storage overview" Margin="0,0,8,0" Click="StorageClick"/>
             <Button Content="Debloat" FontSize="12" Padding="16,8" Margin="0,0,12,0" Click="DebloatClick"/>
             <Button Style="{StaticResource IconButton}" Content="&#xE713;"
