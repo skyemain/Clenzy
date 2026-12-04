@@ -48,14 +48,18 @@ jobs:
           codesign --verify --verbose=2 build/Clenzy.app
           lipo -archs build/Clenzy.app/Contents/MacOS/Clenzy
 
+      - name: Read app version
+        working-directory: macos
+        run: echo "APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Clenzy.app/Contents/Info.plist)" >> "$GITHUB_ENV"
+
       - name: Package drag-and-drop disk image
         working-directory: macos
-        run: scripts/package-dmg.sh 1.0.2
+        run: scripts/package-dmg.sh "${APP_VERSION}"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Clenzy-1.0.2-mac-universal
-          path: macos/release/Clenzy-1.0.2-mac-universal.dmg
+          name: Clenzy-${{ env.APP_VERSION }}-mac-universal
+          path: macos/release/Clenzy-${{ env.APP_VERSION }}-mac-universal.dmg
           if-no-files-found: error
 
       - name: Keep the latest DMG in the source branch
@@ -70,14 +74,14 @@ jobs:
             echo "A newer source commit exists; its workflow will publish the latest DMG."
             exit 0
           fi
-          find macos/release -maxdepth 1 -name '*.dmg' ! -name 'Clenzy-1.0.2-mac-universal.dmg' -delete
-          cp macos/release/Clenzy-1.0.2-mac-universal.dmg macos/release/Clenzy-latest-mac-universal.dmg
+          find macos/release -maxdepth 1 -name '*.dmg' ! -name "Clenzy-${APP_VERSION}-mac-universal.dmg" -delete
+          cp macos/release/Clenzy-${APP_VERSION}-mac-universal.dmg macos/release/Clenzy-latest-mac-universal.dmg
           (cd macos/release && shasum -a 256 *.dmg > SHA256SUMS.txt)
           cat > macos/release/README.txt <<EOF
-          Clenzy 1.0.2 for macOS 13 and newer (Apple silicon and Intel).
+          Clenzy ${APP_VERSION} for macOS 13 and newer (Apple silicon and Intel).
 
           Share Clenzy-latest-mac-universal.dmg for the latest successful build.
-          Clenzy-1.0.2-mac-universal.dmg is the same build with its version in the filename.
+          Clenzy-${APP_VERSION}-mac-universal.dmg is the same build with its version in the filename.
           Verify downloads against SHA256SUMS.txt.
 
           Source commit: $SOURCE_SHA
@@ -102,4 +106,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "mac-build-${GITHUB_SHA:0:12}" macos/release/Clenzy-1.0.2-mac-universal.dmg macos/release/SHA256SUMS.txt --target '${{ github.sha }}' --title 'Clenzy for macOS' --latest --notes 'Universal macOS build for Apple silicon and Intel.'
+          gh release create "mac-build-${GITHUB_SHA:0:12}" macos/release/Clenzy-${APP_VERSION}-mac-universal.dmg macos/release/SHA256SUMS.txt --target '${{ github.sha }}' --title 'Clenzy for macOS' --latest --notes 'Universal macOS build for Apple silicon and Intel.'

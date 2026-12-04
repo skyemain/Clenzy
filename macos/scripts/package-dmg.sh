@@ -9,7 +9,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 2
 fi
 
-version="${1:-1.0.2}"
+version="${1:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Clenzy.app/Contents/Info.plist)}"
 app="build/Clenzy.app"
 if [[ ! -d "${app}" ]]; then
   echo "error: ${app} is missing. Run scripts/build.sh first." >&2
