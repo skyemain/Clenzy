@@ -1,2 +1,2 @@
-78ee48dab2b7a80515f21764acc315cc03b42cdd3aeb428c7fce9c9f7da1e023  Clenzy-1.0.1-mac-universal.dmg
-78ee48dab2b7a80515f21764acc315cc03b42cdd3aeb428c7fce9c9f7da1e023  Clenzy-latest-mac-universal.dmg
+08d7885c30862840047d1d96185f20920b946948abb05414d7ec5223481231d5  Clenzy-1.0.2-mac-universal.dmg
+08d7885c30862840047d1d96185f20920b946948abb05414d7ec5223481231d5  Clenzy-latest-mac-universal.dmg

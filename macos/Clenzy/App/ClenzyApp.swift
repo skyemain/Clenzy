@@ -36,19 +36,25 @@ final class AppContainer: ObservableObject {
             defer { checkingForUpdate = false }
             let defaults = UserDefaults.standard
             let now = Date()
-            let lastCheck = defaults.object(forKey: "updates.v2.lastAutomaticCheck") as? Date ?? .distantPast
+            let lastCheck = defaults.object(forKey: "updates.v3.lastAutomaticCheck") as? Date ?? .distantPast
             if now.timeIntervalSince(lastCheck) >= 86400 {
                 do {
-                    let url = URL(string: "https://raw.githubusercontent.com/skyemain/Clenzy/mac/macos/release/README.txt")!
+                    let api = URL(string: "https://api.github.com/repos/skyemain/Clenzy/commits/mac")!
+                    let (commitData, commitResponse) = try await URLSession.shared.data(for: URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+                    guard (commitResponse as? HTTPURLResponse)?.statusCode == 200,
+                          let commit = try JSONSerialization.jsonObject(with: commitData) as? [String: Any],
+                          let sha = commit["sha"] as? String,
+                          sha.range(of: #"^[a-f0-9]{40}$"#, options: .regularExpression) != nil else { return }
+                    let url = URL(string: "https://raw.githubusercontent.com/skyemain/Clenzy/" + sha + "/macos/release/README.txt")!
                     let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
                     guard (response as? HTTPURLResponse)?.statusCode == 200,
                           let line = String(data: data, encoding: .utf8)?.components(separatedBy: .newlines).first,
                           let match = line.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression) else { return }
-                    defaults.set(line[match].replacingOccurrences(of: "Clenzy ", with: ""), forKey: "updates.v2.latestVersion")
-                    defaults.set(now, forKey: "updates.v2.lastAutomaticCheck")
+                    defaults.set(line[match].replacingOccurrences(of: "Clenzy ", with: ""), forKey: "updates.v3.latestVersion")
+                    defaults.set(now, forKey: "updates.v3.lastAutomaticCheck")
                 } catch { return }
             }
-            guard let latest = defaults.string(forKey: "updates.v2.latestVersion"),
+            guard let latest = defaults.string(forKey: "updates.v3.latestVersion"),
                   let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                   latest.compare(current, options: .numeric) == .orderedDescending else { return }
             let dismissed = defaults.object(forKey: "updates.v2.remindAfter") as? Date ?? .distantPast
