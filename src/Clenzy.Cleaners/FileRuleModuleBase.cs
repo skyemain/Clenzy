@@ -16,6 +16,7 @@ public sealed class RulePlan
     public ModuleScanStatus? EmptyStatus { get; set; }
 
     public string? Message { get; set; }
+    public bool ReportCacheCoverage { get; init; }
 }
 
 public sealed record SkippedCategory(string Category, string Reason, RiskLevel Risk);
@@ -65,6 +66,8 @@ public abstract class FileRuleModuleBase : ICleanerModule
         var skippedCount = 0;
         var samples = new List<SkippedSample>();
         var truncated = false;
+        int cacheRootsScanned = 0;
+        long recent = 0;
         var errors = new List<string>();
 
         foreach (var skipped in plan.SkippedCategories)
@@ -91,6 +94,7 @@ public abstract class FileRuleModuleBase : ICleanerModule
                 continue;
             }
 
+            cacheRootsScanned++;
             context.Reporter.Operation($"Scanning {rule.Category}...");
 
             try
@@ -136,6 +140,10 @@ public abstract class FileRuleModuleBase : ICleanerModule
                             });
                             break;
 
+                        case EligibilityKind.TooRecent:
+                            recent++;
+                            break;
+
                         case EligibilityKind.Skipped:
                             skippedCount++;
                             if (samples.Count < MaxSamples)
@@ -168,7 +176,9 @@ public abstract class FileRuleModuleBase : ICleanerModule
             ModuleName = Name,
             Group = Group,
             Status = ModuleScanStatus.Completed,
-            Message = plan.Message,
+            Message = plan.ReportCacheCoverage
+                ? $"{cacheRootsScanned:N0} cache folders scanned · {recent:N0} recent files kept"
+                : plan.Message,
             Findings = findings,
             ItemsScanned = scanned,
             SkippedItemCount = skippedCount,

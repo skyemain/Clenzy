@@ -145,9 +145,10 @@ public sealed class ReviewViewModel : PageViewModel
         : base("Review before cleaning", () => { })
     {
         ForcedByPolicy = forcedByPolicy;
-        ScanSummary = $"{ByteFormatter.Format(scan.EligibleBytes)} eligible · {scan.Modules.Sum(module => module.SkippedItemCount):N0} skipped during scan";
+        ScanSummary = $"{ByteFormatter.Format(scan.EligibleBytes)} eligible · {scan.TotalItemsScanned:N0} files and items checked";
+        CacheCoverage = includeUnavailable ? scan.Modules.FirstOrDefault(m => m.ModuleId == "system.app-caches")?.Message : null;
         var sections = new List<ReviewSectionViewModel>();
-        foreach (var group in scan.Modules.Where(m => m.Group != CleanerGroup.Registry).GroupBy(m => m.Group).OrderBy(g => g.Key))
+        foreach (var group in scan.Modules.Where(m => m.Group != CleanerGroup.Registry).GroupBy(m => m.ModuleId == "system.app-caches" ? "App caches" : GroupStatusFormatter.Title(m.Group)))
         {
             var items = new List<ReviewItemViewModel>();
             foreach (var module in group)
@@ -170,7 +171,7 @@ public sealed class ReviewViewModel : PageViewModel
 
             if (items.Count > 0)
             {
-                sections.Add(new ReviewSectionViewModel(GroupStatusFormatter.Title(group.Key), items));
+                sections.Add(new ReviewSectionViewModel(group.Key, items));
             }
         }
 
@@ -193,6 +194,7 @@ public sealed class ReviewViewModel : PageViewModel
     public IReadOnlyList<ReviewItemViewModel> AllItems { get; }
 
     public string ScanSummary { get; }
+    public string? CacheCoverage { get; }
     public bool ForcedByPolicy { get; }
 
     public string Intro => ForcedByPolicy

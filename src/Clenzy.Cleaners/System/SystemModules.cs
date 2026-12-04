@@ -87,28 +87,7 @@ public static class SystemModuleFactory
                 "system.app-caches", "App and developer caches",
                 "Downloads and network caches that these tools can rebuild. Active and recent files are skipped.",
                 false, RiskLevel.Low, s => s.ScanAppCaches,
-                (_, _) =>
-                {
-                    var plan = new RulePlan();
-                    foreach (var (category, folder) in new[]
-                    {
-                        ("npm downloads", Path.Combine(local, "npm-cache", "_cacache")),
-                        ("pip HTTP cache", Path.Combine(local, "pip", "Cache", "http-v2")),
-                        ("NuGet HTTP cache", Path.Combine(local, "NuGet", "v3-cache")),
-                        ("Visual Studio Code web cache", Path.Combine(paths.RoamingAppData, "Code", "Cache", "Cache_Data"))
-                    })
-                    {
-                        var cache = Single("app-cache", category, "Regenerable cache file older than seven days",
-                            folder, DiagnosticsMinAge, RiskLevel.Low);
-                        plan.Rules.AddRange(cache.Rules.Select(rule => rule with
-                        {
-                            AutoCleanAllowed = false,
-                            ConfirmationRequired = true,
-                            PruneEmptyDirectories = false
-                        }));
-                    }
-                    return plan;
-                },
+                (_, _) => AppCachePlan(paths),
                 deletion, log),
 
             new SystemFileModule(
@@ -193,6 +172,64 @@ public static class SystemModuleFactory
                 (_, _) => WindowsLogPlan(win),
                 deletion, log)
         };
+    }
+
+    private static RulePlan AppCachePlan(SystemPaths paths)
+    {
+        var plan = new RulePlan { ReportCacheCoverage = true };
+        var local = paths.LocalAppData;
+        var roaming = paths.RoamingAppData;
+        var roots = new List<(string Name, string Path, string? Process)>
+        {
+            ("npm downloads", Path.Combine(local, "npm-cache", "_cacache"), "node"),
+            ("pip HTTP cache", Path.Combine(local, "pip", "Cache", "http-v2"), "python"),
+            ("NuGet HTTP cache", Path.Combine(local, "NuGet", "v3-cache"), "dotnet")
+        };
+        foreach (var (name, parent, process) in new[]
+        {
+            ("Visual Studio Code", Path.Combine(roaming, "Code"), "Code"),
+            ("VS Code Insiders", Path.Combine(roaming, "Code - Insiders"), "Code - Insiders"),
+            ("Discord", Path.Combine(roaming, "discord"), "Discord"),
+            ("Discord PTB", Path.Combine(roaming, "discordptb"), "DiscordPTB"),
+            ("Slack", Path.Combine(roaming, "Slack"), "slack"),
+            ("Spotify", Path.Combine(local, "Spotify"), "Spotify"),
+            ("Zoom", Path.Combine(roaming, "Zoom", "data"), "Zoom"),
+            ("Microsoft Teams (classic)", Path.Combine(roaming, "Microsoft", "Teams"), "Teams"),
+            ("Microsoft Teams", Path.Combine(local, "Packages", "MSTeams_8wekyb3d8bbwe", "LocalCache", "Microsoft", "MSTeams", "EBWebView", "Default"), "ms-teams")
+        })
+        {
+            roots.Add((name, Path.Combine(parent, "Cache", "Cache_Data"), process));
+            roots.Add((name, Path.Combine(parent, "Code Cache"), process));
+            roots.Add((name, Path.Combine(parent, "GPUCache"), process));
+        }
+
+        var running = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, path, process) in roots)
+        {
+            // Unknown app folders and general app data stay outside the cleanup plan.
+            if (!Directory.Exists(path)) continue;
+            if (process is not null && !running.TryGetValue(process, out _))
+            {
+                var matches = System.Diagnostics.Process.GetProcessesByName(process);
+                running[process] = matches.Length > 0;
+                foreach (var match in matches) match.Dispose();
+            }
+            if (process is not null && running[process])
+            {
+                if (!plan.SkippedCategories.Any(item => item.Category == name))
+                    plan.SkippedCategories.Add(new SkippedCategory(name, $"Close {name} and scan again to review its cache.", RiskLevel.Low));
+                continue;
+            }
+            var cache = Single("app-cache", name, "Regenerable cache file older than two days",
+                path, TimeSpan.FromDays(2), RiskLevel.Low);
+            plan.Rules.AddRange(cache.Rules.Select(rule => rule with
+            {
+                AutoCleanAllowed = false,
+                ConfirmationRequired = true,
+                PruneEmptyDirectories = false
+            }));
+        }
+        return plan;
     }
 
     private static RulePlan UserTempPlan(SystemPaths paths, TimeSpan minAge)

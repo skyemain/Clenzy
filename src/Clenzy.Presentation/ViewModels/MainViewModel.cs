@@ -496,6 +496,9 @@ public sealed class MainViewModel : ObservableObject
         if (deepClean)
         {
             settings.ScanAppCaches = true;
+            settings.CleanChromeCache = true;
+            settings.CleanEdgeCache = true;
+            settings.CleanUserTemp = true;
             settings.RecycleCleanupFiles = true;
         }
         if (automatic)
@@ -510,7 +513,7 @@ public sealed class MainViewModel : ObservableObject
         try
         {
             State = AppState.Scanning;
-            OperationText = "Scanning...";
+            OperationText = deepClean ? "Checking app caches and Windows cleanup locations…" : "Scanning...";
             IsIndeterminate = true;
             ProgressFraction = 0;
 
