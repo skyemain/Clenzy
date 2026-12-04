@@ -163,7 +163,9 @@ struct SafeDeletionService: Sendable {
 
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else {
-            return .failed("Could not open \(url.lastPathComponent).")
+            let code = errno
+            if code == ENOENT { return .skipped }
+            return .failed("Could not open \(url.lastPathComponent): " + String(cString: strerror(code)) + ".")
         }
         defer { close(descriptor) }
         var opened = Darwin.stat()

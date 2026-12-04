@@ -16,9 +16,6 @@ struct ResultsView: View {
                     .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .foregroundStyle(OpsTheme.mint)
             }
-            if let delta = result.record.observedFreeDelta, !result.record.dryRun {
-                Text("Volume free-space change: " + (delta < 0 ? "−" : "+") + ByteFormat.string(from: abs(delta)) + " (includes other Mac activity)").font(.caption)
-            }
             if let batch = result.record.removalBatch, !result.record.dryRun, result.record.deletedCount > 0 {
                 Button("Put Back…") { showUndo.toggle() }
                 if showUndo { RecentlyRemovedView(batchID: batch.id) }
@@ -27,13 +24,14 @@ struct ResultsView: View {
                 Text("\(result.blockedModuleCount) cleaning targets blocked · open Settings → Cleaning access")
                     .font(.system(size: 11)).foregroundStyle(OpsTheme.amber)
             }
-            HStack(spacing: 12) {
-                Text("\(result.record.deletedCount) files")
-                Text("\(result.record.errors.count) errors")
-                Spacer(minLength: 0)
-                Text(String(format: "%.1f s", result.record.duration))
+            if !result.record.errors.isEmpty {
+                DisclosureGroup("See issues (\(result.record.errors.count))") {
+                    ForEach(Array(result.record.errors.enumerated()), id: \.offset) { _, error in
+                        Text(error).font(.caption).textSelection(.enabled)
+                    }
+                }.font(.caption).foregroundStyle(OpsTheme.secondary)
             }
-            .font(.system(size: 10, design: .monospaced)).foregroundStyle(OpsTheme.secondary)
+
         }
         .modifier(GlassCard())
         .accessibilityElement(children: .combine)

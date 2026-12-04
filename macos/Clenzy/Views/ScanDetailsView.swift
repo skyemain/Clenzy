@@ -24,7 +24,11 @@ struct ScanDetailsView: View {
     private var eligibleIDs: Set<String> { Set(eligible.map(\.id)) }
 
     private var reviewOnly: [ModuleEstimate] {
-        model.estimates.filter { !eligibleIDs.contains($0.id) }
+        model.estimates.filter { estimate in
+            guard !eligibleIDs.contains(estimate.id) else { return false }
+            if case .unavailable = estimate.status { return true }
+            return estimate.byteCount > 0 || estimate.recentBytes > 0
+        }
     }
 
     private var chosenFiles: [ReviewedFile] {
@@ -51,16 +55,18 @@ struct ScanDetailsView: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("How this scan adds up").font(.headline)
-                        summary("Eligible now", model.estimates.filter { $0.status == .ready && $0.id != "trash" })
-                        summary("After quitting a browser", eligible.filter { $0.status != .ready })
-                        summary("Review only", model.estimates.filter { if case .unsupported = $0.status { return true }; return false })
-                        Text("Kept by age rules · " + ByteFormat.string(from: model.estimates.reduce(0) { $0 + $1.recentBytes }))
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Ready to clean").font(.caption).foregroundStyle(OpsTheme.secondary)
+                            Text(ByteFormat.string(from: selectedBytes)).font(.title.bold()).foregroundStyle(OpsTheme.mint)
+                            Text("\(chosenFiles.count) files selected").font(.caption).foregroundStyle(OpsTheme.secondary)
+                        }
+                        Spacer()
                         let denied = model.estimates.filter { if case .unavailable = $0.status { return true }; return false }
-                        if !denied.isEmpty { Text("Access limited · " + denied.map(\.title).joined(separator: ", ") + ". Inaccessible bytes are unknown.") }
-                        ForEach(settings.preferences.excludedPaths, id: \.self) { path in Text("Excluded · " + path) }
-                    }.font(.caption).modifier(GlassCard())
+                        if !denied.isEmpty {
+                            Text("\(denied.count) locations need access").font(.caption).foregroundStyle(OpsTheme.amber)
+                        }
+                    }.modifier(GlassCard())
                     if overviewPlan {
                         DisclosureGroup("Optional findings · review separately") {
                             ForEach(optionalFindings.keys.sorted(), id: \.self) { name in
@@ -74,8 +80,9 @@ struct ScanDetailsView: View {
                     if eligible.isEmpty { Text("No eligible files in this scan.").foregroundStyle(OpsTheme.secondary) }
                     ForEach(eligible) { row($0, selectable: true) }
                     if !reviewOnly.isEmpty {
-                        Text("Other findings").font(.headline).padding(.top, 8)
-                        ForEach(reviewOnly) { row($0, selectable: false) }
+                        DisclosureGroup("Other findings (\(reviewOnly.count))") {
+                            ForEach(reviewOnly) { row($0, selectable: false) }
+                        }.padding(.top, 8)
                     }
                 }
             }
@@ -117,6 +124,7 @@ struct ScanDetailsView: View {
     private func row(_ estimate: ModuleEstimate, selectable: Bool) -> some View {
         DisclosureGroup {
             LazyVStack(alignment: .leading, spacing: 4) {
+                if let path = estimate.sourcePath { Text(path).font(.caption).textSelection(.enabled) }
                 if selectable {
                     ForEach(estimate.reviewedFiles, id: \.path) { file in
                         Toggle(isOn: Binding(get: { selected.contains(estimate.id) && !omitted.contains(file.path) }, set: { enabled in
@@ -148,8 +156,8 @@ struct ScanDetailsView: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(estimate.title).font(.headline)
-                    if let path = estimate.sourcePath { Text(path).lineLimit(1).truncationMode(.middle).font(.caption2) }
-                    if estimate.recentBytes > 0 { Text(ByteFormat.string(from: estimate.recentBytes) + " kept by age rule").font(.caption2) }
+
+
                     Text(status(estimate)).font(.caption).foregroundStyle(OpsTheme.secondary)
                 }
                 Spacer()
