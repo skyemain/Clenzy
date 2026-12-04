@@ -12,7 +12,6 @@
             <WrapPanel Margin="0,8">
                 <Button x:Name="CheckUpdates" Content="Check for Clenzy updates" Click="CheckUpdate"/>
                 <Button x:Name="DownloadUpdate" Margin="8,0" Visibility="Collapsed" Click="Download"/>
-                <Button x:Name="LaterUpdate" Content="Remind me in 7 days" Visibility="Collapsed" Click="Later"/>
                 <TextBlock x:Name="UpdateStatus" Margin="8,0" VerticalAlignment="Center"/>
             </WrapPanel>
             <StackPanel Visibility="{Binding InstallerAvailable, Converter={StaticResource BoolToVisibility}}">

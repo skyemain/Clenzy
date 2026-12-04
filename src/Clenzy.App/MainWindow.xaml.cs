@@ -51,8 +51,19 @@ public partial class MainWindow : Window
 
     private void StorageClick(object sender, RoutedEventArgs e)
     {
-        using var explorer = new Views.StorageExplorer();
-        explorer.ShowDialog();
+        if (_viewModel.IsBusy) return;
+        var explorer = new Views.StorageExplorer { TopLevel = false, FormBorderStyle = System.Windows.Forms.FormBorderStyle.None };
+        ToolsHost.Content = new System.Windows.Forms.Integration.WindowsFormsHost { Child = explorer };
+        ToolsSurface.Visibility = Visibility.Visible;
+        explorer.Show();
+    }
+
+    private void CloseTools(object sender, RoutedEventArgs e)
+    {
+        ToolsSurface.Visibility = Visibility.Collapsed;
+        var host = (System.Windows.Forms.Integration.WindowsFormsHost)ToolsHost.Content;
+        ToolsHost.Content = null;
+        host.Dispose();
     }
 
     private void DebloatClick(object sender, RoutedEventArgs e)

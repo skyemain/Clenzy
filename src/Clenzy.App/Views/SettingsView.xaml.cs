@@ -18,8 +18,8 @@ public partial class SettingsView : UserControl
         CheckUpdates.IsEnabled = false;
         try
         {
-            _available = await WindowsUpdates.Check(manual);
-            DownloadUpdate.Visibility = LaterUpdate.Visibility = _available == null ? Visibility.Collapsed : Visibility.Visible;
+            _available = manual ? await WindowsUpdates.Check(true) : WindowsUpdates.Confirmed;
+            DownloadUpdate.Visibility = _available == null ? Visibility.Collapsed : Visibility.Visible;
             DownloadUpdate.Content = $"Download {_available}";
             UpdateStatus.Text = manual && _available == null ? "Up to date" : "";
         }
@@ -36,11 +36,5 @@ public partial class SettingsView : UserControl
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or OperationCanceledException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         { UpdateStatus.Text = "Update could not start. " + ex.Message; }
         finally { DownloadUpdate.IsEnabled = true; }
-    }
-    private void Later(object sender, RoutedEventArgs e)
-    {
-        WindowsUpdates.Later();
-        DownloadUpdate.Visibility = LaterUpdate.Visibility = Visibility.Collapsed;
-        if (Window.GetWindow(this) is MainWindow owner) owner.UpdateBadge.Visibility = Visibility.Collapsed;
     }
 }

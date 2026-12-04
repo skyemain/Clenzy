@@ -76,8 +76,21 @@ internal sealed class StorageExplorer : Forms.Form
                 break;
             }
         };
+        if (ThemeManager.IsDark)
+        {
+            BackColor = Color.FromArgb(15, 28, 25);
+            ForeColor = Color.FromArgb(225, 255, 246);
+            _items.BackColor = Color.FromArgb(22, 39, 34);
+            _items.ForeColor = ForeColor;
+            foreach (Forms.Control control in _bar.Controls)
+            {
+                control.BackColor = _items.BackColor;
+                control.ForeColor = ForeColor;
+                if (control is Forms.Button button) button.FlatStyle = Forms.FlatStyle.Flat;
+            }
+        }
         Controls.Add(_items); Controls.Add(_map); Controls.Add(_status); Controls.Add(_bar);
-        FormClosed += (_, _) => _scan?.Cancel();
+        Disposed += (_, _) => _scan?.Cancel();
         Shown += (_, _) => StartScan(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
     }
 

@@ -9,7 +9,7 @@ namespace Clenzy.App.Services;
 internal static class WindowsUpdates
 {
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15) };
-    private static readonly string StatePath = Path.Combine(AppDataLayout.ForCurrentUser().Root, "update-check.json");
+    private static readonly string StatePath = Path.Combine(AppDataLayout.ForCurrentUser().Root, "development-update-check.json");
     private sealed record State(DateTime LastCheck, DateTime RemindAfter, string? Version);
     private static readonly SemaphoreSlim Gate = new(1);
     private static State Read()
@@ -32,36 +32,40 @@ internal static class WindowsUpdates
         {
             var state = Read();
             var now = DateTime.UtcNow;
-            if (manual || now - state.LastCheck >= TimeSpan.FromDays(1))
+            if (!manual && now - state.LastCheck < TimeSpan.FromDays(1)) return null;
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/skyemain/Clenzy/releases?per_page=100");
+            request.Headers.UserAgent.ParseAdd("Clenzy-Windows/1");
+            using var response = await Client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Version? newest = null;
+            const string prefix = "windows-development-v";
+            foreach (var release in document.RootElement.EnumerateArray())
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/skyemain/Clenzy/releases?per_page=100");
-                request.Headers.UserAgent.ParseAdd("Clenzy-Windows/1");
-                using var response = await Client.SendAsync(request);
-                response.EnsureSuccessStatusCode();
-                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                Version? newest = null;
-                foreach (var release in document.RootElement.EnumerateArray())
-                {
-                    var tag = release.GetProperty("tag_name").GetString();
-                    if (release.GetProperty("draft").GetBoolean() || tag == null || !tag.StartsWith("windows-v", StringComparison.Ordinal) ||
-                        !Version.TryParse(tag[9..], out var version) || tag != $"windows-v{version}" ||
-                        !release.GetProperty("assets").EnumerateArray().Any(a => a.GetProperty("name").GetString() == FileName(version))) continue;
-                    if (newest == null || version > newest) newest = version;
-                }
-                state = state with { LastCheck = now, Version = newest?.ToString() }; Save(state);
+                var tag = release.GetProperty("tag_name").GetString();
+                if (release.GetProperty("draft").GetBoolean() || tag == null || !tag.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !Version.TryParse(tag[prefix.Length..], out var version) || version.Build < 0 || version.Revision >= 0 ||
+                    tag != prefix + version || !release.GetProperty("assets").EnumerateArray().Any(a =>
+                        a.GetProperty("name").GetString() == FileName(version) && a.TryGetProperty("digest", out var digest) &&
+                        digest.ValueKind == JsonValueKind.String && digest.GetString() is { Length: 71 } hash &&
+                        hash.StartsWith("sha256:", StringComparison.Ordinal))) continue;
+                if (newest == null || version > newest) newest = version;
             }
-            if (!manual && now < state.RemindAfter) return null;
             var installed = typeof(WindowsUpdates).Assembly.GetName().Version!;
-            return Version.TryParse(state.Version, out var latest) && latest > new Version(installed.Major, installed.Minor, installed.Build) ? latest : null;
+            var available = newest > new Version(installed.Major, installed.Minor, installed.Build);
+            var notify = available && (state.Version != newest?.ToString() || now >= state.RemindAfter);
+            Save(new State(now, !manual && notify ? now.AddDays(7) : state.RemindAfter, newest?.ToString()));
+            Confirmed = available ? newest : null;
+            return manual || notify ? Confirmed : null;
         }
         finally { Gate.Release(); }
     }
 
-    public static void Later() => Save(Read() with { RemindAfter = DateTime.UtcNow.AddDays(7) });
+    public static Version? Confirmed { get; private set; }
     private static string FileName(Version version) => $"Clenzy-{version}-win-x64.exe";
     public static async Task Install(Version version)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/skyemain/Clenzy/releases/tags/windows-v{version}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/skyemain/Clenzy/releases/tags/windows-development-v{version}");
         request.Headers.UserAgent.ParseAdd("Clenzy-Windows/1");
         using var metadata = await Client.SendAsync(request);
         metadata.EnsureSuccessStatusCode();
@@ -70,7 +74,7 @@ internal static class WindowsUpdates
         if (asset.ValueKind == JsonValueKind.Undefined || !asset.TryGetProperty("digest", out var digest) ||
             digest.GetString() is not string expected || !expected.StartsWith("sha256:", StringComparison.Ordinal))
             throw new IOException("The release has no verified installer.");
-        var url = $"https://github.com/skyemain/Clenzy/releases/download/windows-v{version}/{FileName(version)}";
+        var url = $"https://github.com/skyemain/Clenzy/releases/download/windows-development-v{version}/{FileName(version)}";
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
         var folder = Directory.CreateTempSubdirectory("Clenzy-update-");
