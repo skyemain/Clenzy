@@ -110,7 +110,7 @@ struct StorageFinding: Identifiable {
             return (items.sorted { $0.bytes > $1.bytes }, "Local models, sessions and worktrees")
         }
         if name == "Storage map" {
-            let urls = folder.map { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] } ?? ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Library"].map { home.appendingPathComponent($0) }
+            let urls = (try? fm.contentsOfDirectory(at: folder ?? home, includingPropertiesForKeys: nil)) ?? []
             var incomplete = false
             let items = urls.compactMap { url -> StorageFinding? in
                 guard !ScanContext.isExcluded(url.path, exclusions: exclusions),

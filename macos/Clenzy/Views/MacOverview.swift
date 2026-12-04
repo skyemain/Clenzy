@@ -144,7 +144,8 @@ struct MacOverview: View {
                                 .onChange(of: strictPhotos) { _ in scan("Similar photos") }
                         }
                         if selectedTool == "Storage map", let folder = mapFolder {
-                            Button("Top folders") { mapFolder = nil; scan("Storage map") }
+                            Button("Home folders") { mapFolder = nil; scan("Storage map") }
+                            Button("Back") { let parent = folder.deletingLastPathComponent(); mapFolder = parent == FileManager.default.homeDirectoryForCurrentUser ? nil : parent; scan("Storage map") }
                             Text(folder.lastPathComponent).font(.caption)
                         }
                         Spacer()
