@@ -40,7 +40,7 @@ public sealed class SystemModuleTests
 
         var settings = new ClenzySettings { ScanAppCaches = true, RecycleCleanupFiles = true };
         var report = await module.ScanAsync(Scan(settings), default);
-        var finding = Assert.Single(report.Findings.Where(item => item.IsEligible));
+        var finding = Assert.Single(report.Findings, item => item.IsEligible);
         Assert.Equal(eligible, finding.Location, ignoreCase: true);
         Assert.True(finding.ConfirmationRequired);
         Assert.False(finding.AutoCleanAllowed);
