@@ -29,6 +29,12 @@ public partial class MainWindow : Window
         Closing += OnClosing;
     }
 
+    private void StorageClick(object sender, RoutedEventArgs e)
+    {
+        using var explorer = new Views.StorageExplorer();
+        explorer.ShowDialog();
+    }
+
     private void DebloatClick(object sender, RoutedEventArgs e)
     {
         if (_viewModel.IsBusy) return;

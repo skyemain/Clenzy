@@ -1,0 +1,170 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Security.Cryptography;
+using Forms = System.Windows.Forms;
+
+namespace Clenzy.App.Views;
+
+internal sealed class StorageExplorer : Forms.Form
+{
+    private sealed record Entry(FileSystemInfo Info, long Bytes, List<Entry>? Children = null, string Group = "");
+    private readonly Forms.ListView _items = new() { Dock = Forms.DockStyle.Fill, View = Forms.View.Details, FullRowSelect = true, MultiSelect = true };
+    private readonly Forms.ComboBox _mode = new() { DropDownStyle = Forms.ComboBoxStyle.DropDownList, Width = 150 };
+    private readonly Forms.Label _status = new() { Dock = Forms.DockStyle.Bottom, Height = 32 };
+    private readonly Forms.FlowLayoutPanel _bar = new() { Dock = Forms.DockStyle.Top, Height = 68, AutoSize = true };
+    private readonly Stack<Entry> _parents = new();
+    private CancellationTokenSource? _scan;
+    private Entry? _current;
+    private Entry? _root;
+    private int _skipped;
+    private static readonly HashSet<string> Photos = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".bmp" };
+    private static readonly HashSet<string> Videos = new(StringComparer.OrdinalIgnoreCase) { ".mov", ".mp4", ".mkv", ".avi", ".wmv" };
+
+    public StorageExplorer()
+    {
+        Text = "Storage overview"; Width = 1100; Height = 700;
+        StartPosition = Forms.FormStartPosition.CenterParent;
+        _items.Columns.Add("Name", 255); _items.Columns.Add("Size", 100);
+        _items.Columns.Add("Share / group", 140); _items.Columns.Add("Location", 540);
+        _mode.Items.AddRange(["Folders", "Large or old files", "Exact duplicates", "Similar photos", "Videos"]);
+        _mode.SelectedIndex = 0;
+        _bar.Controls.Add(_mode);
+        Button("Choose folder", () => { using var picker = new Forms.FolderBrowserDialog(); if (picker.ShowDialog(this) == Forms.DialogResult.OK) StartScan(picker.SelectedPath); });
+        Button("Back", () => { if (_parents.TryPop(out var parent)) { _current = parent; RefreshItems(); } });
+        Button("Select extra copies", SelectExtras);
+        Button("Show in Explorer", Reveal);
+        Button("Recycle Bin", () => Open("shell:RecycleBinFolder"));
+        Button("Installed apps", () => Open("ms-settings:appsfeatures"));
+        Button("Cloud files", () => { var cloud = Environment.GetEnvironmentVariable("OneDrive"); if (Directory.Exists(cloud)) Open(cloud); else _status.Text = "Choose your cloud folder in File Explorer to manage offline copies."; });
+        _mode.SelectedIndexChanged += (_, _) => RefreshItems();
+        _items.DoubleClick += (_, _) => { if (_items.SelectedItems.Count == 0) return; var item = (Entry)_items.SelectedItems[0].Tag!; if (item.Children != null && _current != null) { _parents.Push(_current); _current = item; RefreshItems(); } else Reveal(); };
+        Controls.Add(_items); Controls.Add(_status); Controls.Add(_bar);
+        FormClosed += (_, _) => _scan?.Cancel();
+        Shown += (_, _) => StartScan(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+    }
+
+    private void Button(string label, Action action)
+    {
+        var button = new Forms.Button { Text = label, AutoSize = true };
+        button.Click += (_, _) => action(); _bar.Controls.Add(button);
+    }
+
+    private static void Open(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+    private void Reveal()
+    {
+        if (_items.SelectedItems.Count != 1) { _status.Text = "Select one file or folder."; return; }
+        var entry = (Entry)_items.SelectedItems[0].Tag!;
+        Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + entry.Info.FullName + "\"") { UseShellExecute = false })?.Dispose();
+    }
+
+    private static bool Unavailable(Exception e) => e is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+    private async void StartScan(string path)
+    {
+        _scan?.Cancel();
+        using var operation = new CancellationTokenSource(); _scan = operation;
+        _root = _current = null; _parents.Clear(); _items.Items.Clear(); _status.Text = "Measuring " + path;
+        try
+        {
+            int skipped = 0;
+            var result = await Task.Run(() => Read(new DirectoryInfo(path), operation.Token, ref skipped));
+            if (operation.IsCancellationRequested) return;
+            _skipped = skipped; _root = _current = result;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) when (Unavailable(e)) { if (!operation.IsCancellationRequested) _status.Text = e.Message; }
+        finally { if (_scan == operation) _scan = null; }
+        if (_root != null) RefreshItems();
+    }
+
+    private static Entry Read(DirectoryInfo dir, CancellationToken token, ref int skipped)
+    {
+        List<Entry> children = [];
+        try
+        {
+            foreach (var info in dir.EnumerateFileSystemInfos())
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    if ((info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline | FileAttributes.System)) != 0) { skipped++; continue; }
+                    children.Add(info is DirectoryInfo folder ? Read(folder, token, ref skipped) : new Entry(info, ((FileInfo)info).Length));
+                }
+                catch (Exception e) when (Unavailable(e)) { skipped++; }
+            }
+        }
+        catch (Exception e) when (Unavailable(e)) { skipped++; }
+        return new(dir, children.Sum(c => c.Bytes), children);
+    }
+
+    private static IEnumerable<Entry> Files(Entry node) => node.Children == null ? [node] : node.Children.SelectMany(Files);
+    private static string Size(long bytes) => bytes >= 1L << 30 ? $"{bytes / 1073741824d:N1} GB" : bytes >= 1L << 20 ? $"{bytes / 1048576d:N1} MB" : $"{bytes:N0} B";
+    private async void RefreshItems()
+    {
+        if (_current == null) return;
+        _scan?.Cancel();
+        using var operation = new CancellationTokenSource(); _scan = operation;
+        var folder = _current; int mode = _mode.SelectedIndex;
+        _items.Items.Clear(); _status.Text = "Reading " + folder.Info.FullName;
+        try
+        {
+            var rows = await Task.Run(() => Results(folder, mode, operation.Token));
+            if (operation.IsCancellationRequested) return;
+            _items.BeginUpdate();
+            try
+            {
+                foreach (var e in rows)
+                    _items.Items.Add(new Forms.ListViewItem([e.Info.Name, Size(e.Bytes), e.Group.Length > 0 ? e.Group : $"{(double)e.Bytes / Math.Max(1, folder.Bytes):P1}", e.Info.FullName]) { Tag = e });
+            }
+            finally { _items.EndUpdate(); }
+            _status.Text = $"{folder.Info.FullName}   •   {Size(folder.Bytes)} measured   •   {rows.Length:N0} results   •   {_skipped:N0} skipped in scan";
+        }
+        catch (OperationCanceledException) { }
+        finally { if (_scan == operation) _scan = null; }
+    }
+
+    private static Entry[] Results(Entry folder, int mode, CancellationToken token)
+    {
+        var files = Files(folder);
+        if (mode is 2 or 3)
+        {
+            var candidates = mode == 2 ? files.Where(f => f.Bytes > 0).GroupBy(f => f.Bytes).Where(g => g.Count() > 1).SelectMany(g => g)
+                : files.Where(f => Photos.Contains(f.Info.Extension));
+            var groups = new Dictionary<string, List<Entry>>();
+            foreach (var f in candidates)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    using var stream = File.OpenRead(f.Info.FullName);
+                    string key;
+                    if (mode == 2) key = Convert.ToHexString(SHA256.HashData(stream));
+                    else
+                    {
+                        using var photo = Image.FromStream(stream);
+                        using var thumb = new Bitmap(photo, 9, 8);
+                        ulong signature = 0;
+                        for (int y = 0; y < 8; y++)
+                            for (int x = 0; x < 8; x++)
+                                signature = (signature << 1) | (thumb.GetPixel(x, y).GetBrightness() > thumb.GetPixel(x + 1, y).GetBrightness() ? 1UL : 0UL);
+                        key = signature.ToString("X16");
+                    }
+                    if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+                    list.Add(f);
+                }
+                catch (Exception e) when (Unavailable(e) || e is ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException) { }
+            }
+            return groups.Values.Where(g => g.Count > 1).SelectMany((g, i) => g.OrderByDescending(f => f.Bytes).ThenBy(f => f.Info.FullName).Select(f => f with { Group = $"Group {i + 1}" })).ToArray();
+        }
+        IEnumerable<Entry> result = mode switch { 1 => files.Where(f => f.Bytes >= 100L << 20 || f.Info.LastWriteTimeUtc < DateTime.UtcNow.AddYears(-1)), 4 => files.Where(f => Videos.Contains(f.Info.Extension)), _ => folder.Children ?? [] };
+        return result.OrderByDescending(f => f.Bytes).ToArray();
+    }
+
+    private void SelectExtras()
+    {
+        if (_mode.SelectedIndex is not (2 or 3)) { _status.Text = "Choose Exact duplicates or Similar photos first."; return; }
+        var keep = new HashSet<string>();
+        foreach (Forms.ListViewItem row in _items.Items) row.Selected = !keep.Add(((Entry)row.Tag!).Group);
+        _items.Focus(); _status.Text = $"{_items.SelectedItems.Count} extra copies selected. One copy per group is kept.";
+    }
+}
