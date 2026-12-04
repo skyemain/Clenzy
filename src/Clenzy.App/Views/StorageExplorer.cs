@@ -103,6 +103,7 @@ internal sealed class StorageExplorer : UserControl
     private void Button(string label, Action action)
     {
         var button = new Button { Content = label, Margin = new Thickness(0, 0, 8, 6) };
+        button.SetResourceReference(StyleProperty, "FlatAction");
         button.Click += (_, _) => action();
         _bar.Children.Add(button);
     }
@@ -208,9 +209,10 @@ internal sealed class StorageExplorer : UserControl
                 }
                 var panel = new Border { Child = details, CornerRadius = new CornerRadius(7),
                     Margin = new Thickness(2), Padding = new Thickness(10, 6, 10, 6) };
-                panel.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+                panel.SetResourceReference(Border.BorderBrushProperty, "DividerBrush");
+                panel.BorderThickness = new Thickness(0, 0, 0, 1);
                 row.Selected += (_, _) => panel.SetResourceReference(Border.BackgroundProperty, "AccentSoftBrush");
-                row.Unselected += (_, _) => panel.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+                row.Unselected += (_, _) => panel.Background = Brushes.Transparent;
                 row.Content = panel;
                 _items.Items.Add(row);
             }
@@ -274,13 +276,14 @@ internal sealed class StorageExplorer : UserControl
         foreach (var entry in entries)
         {
             double share = (double)entry.Bytes / current.Bytes;
-            var meter = new ProgressBar { Height = 5, Value = share * 100, Margin = new Thickness(0, 4, 0, 0) };
+            var meter = new ProgressBar { Height = 4, Maximum = 100, Value = share * 100, Margin = new Thickness(0, 4, 0, 0) };
             meter.SetResourceReference(ForegroundProperty, "AccentBrush");
             var label = new TextBlock { Text = $"{entry.Info.Name}  ·  {FormatBytes(entry.Bytes)}  ·  {share:P1}", TextTrimming = TextTrimming.CharacterEllipsis };
-            var content = new StackPanel { MinWidth = 300 };
+            var content = new StackPanel();
             content.Children.Add(label);
             content.Children.Add(meter);
             var button = new Button { Content = content, ToolTip = entry.Info.FullName, Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(8, 4, 8, 4), MinHeight = 30 };
+            button.SetResourceReference(StyleProperty, "FlatAction");
             button.Click += (_, _) =>
             {
                 if (entry.Children != null) OpenEntry(entry);

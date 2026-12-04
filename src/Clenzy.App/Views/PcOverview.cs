@@ -38,7 +38,7 @@ internal sealed class PcOverview : UserControl
         disk.Children.Add(Caption("System storage", "AccentBrush"));
         disk.Children.Add(new TextBlock { Text = available, FontSize = 22, FontWeight = FontWeights.SemiBold });
         disk.Children.Add(Caption(capacity, "SecondaryTextBrush"));
-        var meter = new ProgressBar { Height = 4, Value = used, Margin = new Thickness(0, 10, 0, 0) };
+        var meter = new ProgressBar { Height = 4, Maximum = 100, Value = used, Margin = new Thickness(0, 10, 0, 0) };
         meter.SetResourceReference(ForegroundProperty, "AccentBrush");
         meter.ToolTip = "Filled portion shows used space";
         disk.Children.Add(meter);
@@ -95,11 +95,9 @@ internal sealed class PcOverview : UserControl
             stack.Children.Add(Caption(name, "SecondaryTextBrush"));
             var value = new TextBlock { Text = "—", FontSize = 17, FontWeight = FontWeights.SemiBold };
             stack.Children.Add(value);
-            var card = new Border { Child = stack, Padding = new Thickness(10, 5, 10, 7),
-                Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(110, accent.R, accent.G, accent.B)) };
-            card.SetResourceReference(Border.BackgroundProperty, "CardBrush");
-            cards.Children.Add(card);
+            value.Foreground = new SolidColorBrush(ThemeManager.IsDark ? accent : Color.FromRgb(19, 91, 79));
+            stack.Margin = new Thickness(0, 0, 18, 9);
+            cards.Children.Add(stack);
             return value;
         }
         var cpu = Metric("CPU", Blue);
@@ -145,25 +143,29 @@ internal sealed class PcOverview : UserControl
     {
         var heading = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 5) };
         _sections.Children.Add(heading);
-        var cards = new UniformGrid { Columns = columns };
+        var cards = new UniformGrid { Columns = Math.Min(2, columns) };
         foreach (var tool in tools)
         {
-            var content = new StackPanel();
-            content.Children.Add(new Border { Width = 17, Height = 2, CornerRadius = new CornerRadius(2),
-                Background = new SolidColorBrush(tool.Accent), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) });
-            content.Children.Add(new TextBlock { Text = tool.Title, FontWeight = FontWeights.SemiBold, FontSize = 15 });
-            var description = Caption(tool.Description, "SecondaryTextBrush");
-            description.TextWrapping = TextWrapping.Wrap;
-            content.Children.Add(description);
-            var card = new Button { Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(9), MinHeight = 56, Margin = new Thickness(0, 0, 8, 5),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(115, tool.Accent.R, tool.Accent.G, tool.Accent.B)) };
-            card.SetResourceReference(BackgroundProperty, "CardBrush");
+            var content = new DockPanel();
+            var arrow = Caption("›", "AccentBrush");
+            arrow.FontSize = 19;
+            arrow.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(arrow, Dock.Right);
+            content.Children.Add(arrow);
+            var labels = new StackPanel();
+            labels.Children.Add(new TextBlock { Text = tool.Title, FontWeight = FontWeights.SemiBold, FontSize = 14 });
+            labels.Children.Add(Caption(tool.Description, "SecondaryTextBrush"));
+            content.Children.Add(labels);
+            var card = new Button { Content = content, Margin = new Thickness(0, 0, 16, 0) };
+            card.SetResourceReference(StyleProperty, "FlatAction");
             System.Windows.Automation.AutomationProperties.SetName(card, tool.Title);
             card.Click += (_, _) => tool.Open();
             cards.Children.Add(card);
         }
         _sections.Children.Add(cards);
+        var rule = new Border { Height = 1, Margin = new Thickness(0, 4, 0, 2) };
+        rule.SetResourceReference(Border.BackgroundProperty, "DividerBrush");
+        _sections.Children.Add(rule);
     }
 
     private static TextBlock Caption(string text, string brush)
