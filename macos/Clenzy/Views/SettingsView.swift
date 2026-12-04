@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import CryptoKit
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsViewModel
@@ -6,6 +8,11 @@ struct SettingsView: View {
     @AppStorage("monitor.shortcut") private var shortcut = false
     @State private var showRemoved = false
     @State private var exclusion = ""
+    @State private var updateMessage = ""
+    @State private var updateBusy = false
+    @State private var availableVersion: String?
+    @State private var updateCommit: String?
+    @State private var updateHash: String?
 
     var body: some View {
         ScrollView {
@@ -24,6 +31,17 @@ struct SettingsView: View {
                 Toggle("Show menu bar icon", isOn: binding(\.showMenuBarIcon))
                 Toggle("Open Clenzy with ⌃⌥⌘C", isOn: $shortcut)
                 Text(loginText).font(.caption).foregroundStyle(OpsTheme.secondary)
+            }
+            settingsGroup("Clenzy updates") {
+                Text("Installed version " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"))
+                    .font(.caption).foregroundStyle(OpsTheme.secondary)
+                HStack {
+                    Button(updateBusy ? "Checking…" : "Check for updates") { checkForUpdate() }.disabled(updateBusy)
+                    if availableVersion != nil {
+                        Button("Download update") { downloadUpdate() }.disabled(updateBusy)
+                    }
+                }
+                if !updateMessage.isEmpty { Text(updateMessage).font(.caption).foregroundStyle(OpsTheme.secondary) }
             }
             settingsGroup("Cleaning") {
                 Toggle("Move cleanup files to Trash", isOn: $reversible)
@@ -73,6 +91,70 @@ struct SettingsView: View {
         }
         .toggleStyle(.switch)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func checkForUpdate() {
+        updateBusy = true
+        availableVersion = nil
+        updateCommit = nil
+        updateHash = nil
+        updateMessage = "Checking for updates…"
+        Task {
+            do {
+                let api = URL(string: "https://api.github.com/repos/skyemain/Clenzy/commits/mac")!
+                let (commitData, response) = try await URLSession.shared.data(for: URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      let json = try JSONSerialization.jsonObject(with: commitData) as? [String: Any],
+                      let sha = json["sha"] as? String, sha.range(of: #"^[a-f0-9]{40}$"#, options: .regularExpression) != nil else {
+                    throw URLError(.badServerResponse)
+                }
+                let base = "https://raw.githubusercontent.com/skyemain/Clenzy/" + sha + "/macos/release/"
+                async let readmeResponse = URLSession.shared.data(for: URLRequest(url: URL(string: base + "README.txt")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+                async let sumsResponse = URLSession.shared.data(for: URLRequest(url: URL(string: base + "SHA256SUMS.txt")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+                let (readme, readmeHTTP) = try await readmeResponse
+                let (sums, sumsHTTP) = try await sumsResponse
+                guard (readmeHTTP as? HTTPURLResponse)?.statusCode == 200, (sumsHTTP as? HTTPURLResponse)?.statusCode == 200,
+                      let firstLine = String(data: readme, encoding: .utf8)?.components(separatedBy: .newlines).first,
+                      let match = firstLine.range(of: #"^Clenzy [0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression),
+                      let checksums = String(data: sums, encoding: .utf8),
+                      let line = checksums.components(separatedBy: .newlines).first(where: { $0.hasSuffix("  Clenzy-latest-mac-universal.dmg") }),
+                      let hash = line.split(separator: " ").first, hash.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else {
+                    throw URLError(.cannotParseResponse)
+                }
+                let latest = firstLine[match].replacingOccurrences(of: "Clenzy ", with: "")
+                let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+                if latest.compare(current, options: .numeric) == .orderedDescending {
+                    availableVersion = latest
+                    updateCommit = sha
+                    updateHash = String(hash)
+                    updateMessage = "Version " + latest + " is available."
+                } else {
+                    updateMessage = "Clenzy is up to date."
+                }
+            } catch { updateMessage = "Couldn’t check for updates. Check your connection and try again." }
+            updateBusy = false
+        }
+    }
+
+    private func downloadUpdate() {
+        guard let sha = updateCommit, let expected = updateHash, let version = availableVersion else { return }
+        updateBusy = true
+        updateMessage = "Downloading version " + version + "…"
+        Task {
+            do {
+                let url = URL(string: "https://raw.githubusercontent.com/skyemain/Clenzy/" + sha + "/macos/release/Clenzy-latest-mac-universal.dmg")!
+                let (temporary, response) = try await URLSession.shared.download(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120))
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                let data = try Data(contentsOf: temporary)
+                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                guard digest == expected else { throw URLError(.cannotDecodeContentData) }
+                let destination = FileManager.default.temporaryDirectory.appendingPathComponent("Clenzy-" + version + ".dmg")
+                try data.write(to: destination, options: .atomic)
+                guard NSWorkspace.shared.open(destination) else { throw URLError(.cannotOpenFile) }
+                updateMessage = "Update opened. Drag Clenzy to Applications and replace the existing app."
+            } catch { updateMessage = "Couldn’t download or verify the update. Try again." }
+            updateBusy = false
+        }
     }
 
     private func settingsGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
