@@ -38,7 +38,7 @@ struct SettingsView: View {
                 HStack {
                     Button(updateBusy ? "Checking…" : "Check for updates") { checkForUpdate() }.disabled(updateBusy)
                     if availableVersion != nil {
-                        Button("Download update") { downloadUpdate() }.disabled(updateBusy)
+                        Button("Install update") { downloadUpdate() }.disabled(updateBusy)
                     }
                 }
                 if !updateMessage.isEmpty { Text(updateMessage).font(.caption).foregroundStyle(OpsTheme.secondary) }
@@ -150,10 +150,68 @@ struct SettingsView: View {
                 guard digest == expected else { throw URLError(.cannotDecodeContentData) }
                 let destination = FileManager.default.temporaryDirectory.appendingPathComponent("Clenzy-" + version + ".dmg")
                 try data.write(to: destination, options: .atomic)
-                guard NSWorkspace.shared.open(destination) else { throw URLError(.cannotOpenFile) }
-                updateMessage = "Update opened. Drag Clenzy to Applications and replace the existing app."
-            } catch { updateMessage = "Couldn’t download or verify the update. Try again." }
+                updateMessage = "Preparing update…"
+                try installUpdate(image: destination, version: version)
+            } catch { updateMessage = "Couldn’t install the update: " + error.localizedDescription }
             updateBusy = false
+        }
+    }
+
+    private func installUpdate(image: URL, version: String) throws {
+        let fm = FileManager.default
+        let installed = Bundle.main.bundleURL.standardizedFileURL
+        guard installed.path == "/Applications/Clenzy.app",
+              fm.isWritableFile(atPath: installed.deletingLastPathComponent().path) else {
+            throw NSError(domain: "ClenzyUpdate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Open Clenzy from Applications with permission to update it."])
+        }
+        let mount = fm.temporaryDirectory.appendingPathComponent("Clenzy-update-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: mount, withIntermediateDirectories: true)
+        let attach = CommandResult.run("/usr/bin/hdiutil", ["attach", image.path, "-readonly", "-nobrowse", "-mountpoint", mount.path])
+        guard attach.status == 0 else {
+            try? fm.removeItem(at: mount)
+            throw NSError(domain: "ClenzyUpdate", code: 2, userInfo: [NSLocalizedDescriptionKey: "The downloaded disk image could not be opened."])
+        }
+        defer {
+            _ = CommandResult.run("/usr/bin/hdiutil", ["detach", mount.path])
+            try? fm.removeItem(at: mount)
+            try? fm.removeItem(at: image)
+        }
+        let source = mount.appendingPathComponent("Clenzy.app")
+        let info = NSDictionary(contentsOf: source.appendingPathComponent("Contents/Info.plist"))
+        guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+              info?["CFBundleShortVersionString"] as? String == version,
+              CommandResult.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", source.path]).status == 0 else {
+            throw NSError(domain: "ClenzyUpdate", code: 3, userInfo: [NSLocalizedDescriptionKey: "The downloaded app did not pass verification."])
+        }
+        let stage = installed.deletingLastPathComponent().appendingPathComponent(".Clenzy-update-" + UUID().uuidString + ".app")
+        do {
+            try fm.copyItem(at: source, to: stage)
+            let clear = CommandResult.run("/usr/bin/xattr", ["-cr", stage.path])
+            guard clear.status == 0, CommandResult.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", stage.path]).status == 0 else {
+                throw NSError(domain: "ClenzyUpdate", code: 4, userInfo: [NSLocalizedDescriptionKey: "The staged app could not be verified."])
+            }
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+            helper.arguments = ["-c", """
+            pid="$1"; original="$2"; stage="$3"; backup="$4"
+            attempts=0
+            while /bin/kill -0 "$pid" 2>/dev/null; do
+              attempts=$((attempts + 1))
+              if [ "$attempts" -ge 120 ]; then /bin/rm -rf "$stage"; exit 1; fi
+              /bin/sleep 0.25
+            done
+            if ! /bin/mv "$original" "$backup"; then /bin/rm -rf "$stage"; /usr/bin/open -n "$original"; exit 1; fi
+            if ! /bin/mv "$stage" "$original"; then /bin/mv "$backup" "$original"; /usr/bin/open -n "$original"; exit 1; fi
+            if /usr/bin/open -n "$original"; then /bin/rm -rf "$backup"; else /bin/rm -rf "$original"; /bin/mv "$backup" "$original"; /usr/bin/open -n "$original"; fi
+            """, "clenzy-update", String(getpid()), installed.path, stage.path, installed.deletingLastPathComponent().appendingPathComponent(".Clenzy-previous-" + UUID().uuidString + ".app").path]
+            helper.standardInput = FileHandle.nullDevice
+            helper.standardOutput = FileHandle.nullDevice
+            helper.standardError = FileHandle.nullDevice
+            try helper.run()
+            NSApp.terminate(nil)
+        } catch {
+            try? fm.removeItem(at: stage)
+            throw error
         }
     }
 
