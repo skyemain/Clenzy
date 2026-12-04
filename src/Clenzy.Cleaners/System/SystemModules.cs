@@ -181,9 +181,9 @@ public static class SystemModuleFactory
         var roaming = paths.RoamingAppData;
         var roots = new List<(string Name, string Path, string? Process)>
         {
-            ("npm downloads", Path.Combine(local, "npm-cache", "_cacache"), "node"),
-            ("pip HTTP cache", Path.Combine(local, "pip", "Cache", "http-v2"), "python"),
-            ("NuGet HTTP cache", Path.Combine(local, "NuGet", "v3-cache"), "dotnet")
+            ("npm downloads", Path.Combine(local, "npm-cache", "_cacache"), null),
+            ("pip HTTP cache", Path.Combine(local, "pip", "Cache", "http-v2"), null),
+            ("NuGet HTTP cache", Path.Combine(local, "NuGet", "v3-cache"), null)
         };
         foreach (var (name, parent, process) in new[]
         {
