@@ -1,7 +1,7 @@
 name: Windows candidate
 on:
   push:
-    branches: [windows, windows-development]
+    branches: [windows]
     paths-ignore: ['release/**']
   pull_request:
     branches: [windows]
@@ -59,7 +59,7 @@ jobs:
           path: artifacts/release/*
           if-no-files-found: error
       - name: Publish candidate to Windows branch
-        if: github.event_name != 'pull_request' && (github.ref_name == 'windows' || github.ref_name == 'windows-development')
+        if: github.event_name != 'pull_request' && github.ref_name == 'windows'
         shell: pwsh
         run: |
           git fetch origin ${{ github.ref_name }}
@@ -80,9 +80,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          $tag = "windows-v$version"
-          if ($version -eq '1.0.0') { $tag = 'windows-v1.0.0-browser-repair' }
-          if ('${{ github.ref_name }}' -eq 'windows-development') { $tag = "windows-development-v$version" }
+          # Installed Windows builds use this tag prefix to find their updates.
+          $tag = "windows-development-v$version"
           $title = "Clenzy $version for Windows"
           $notes = 'Windows x64 development build with storage drill-down, duplicate and photo review, optional recoverable file cleanup, low-space monitoring and verified in-app updates. Unsigned executable.'
           $assets = @("release/Clenzy-$version-win-x64.exe", 'release/SHA256SUMS.txt', 'release/THIRD-PARTY-NOTICES.txt')

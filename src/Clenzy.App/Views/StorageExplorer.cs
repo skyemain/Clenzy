@@ -16,7 +16,7 @@ internal sealed class StorageExplorer : UserControl
     private readonly ListBox _items = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new Thickness(0) };
     private readonly TextBlock _status = new() { Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly WrapPanel _bar = new() { Margin = new Thickness(0, 0, 0, 10) };
-    private readonly Canvas _map = new() { Height = 190, ClipToBounds = true, Margin = new Thickness(0, 0, 0, 12) };
+    private readonly Canvas _map = new() { Height = 112, ClipToBounds = true, Margin = new Thickness(0, 0, 0, 12) };
     private readonly int _mode;
     private readonly Stack<Entry> _parents = new();
     private CancellationTokenSource? _scan;
@@ -235,7 +235,7 @@ internal sealed class StorageExplorer : UserControl
         _map.Children.Clear();
         var entries = _current?.Children?.Where(e => e.Bytes > 0).OrderByDescending(e => e.Bytes).Take(40).ToArray();
         if (entries is not { Length: > 0 }) return;
-        Color[] colors = [Color.FromRgb(45, 233, 182), Color.FromRgb(97, 203, 250), Color.FromRgb(195, 165, 254), Color.FromRgb(255, 185, 110)];
+        Color[] colors = [Color.FromRgb(18, 77, 66), Color.FromRgb(27, 68, 100), Color.FromRgb(66, 49, 99), Color.FromRgb(96, 62, 39)];
         Layout(0, entries.Length, new Rect(0, 0, _map.ActualWidth, _map.ActualHeight), entries.Sum(e => (double)e.Bytes));
 
         void Layout(int start, int end, Rect area, double bytes)
@@ -245,9 +245,11 @@ internal sealed class StorageExplorer : UserControl
             {
                 var entry = entries[start];
                 var tile = new Button { Width = area.Width - 4, Height = area.Height - 4,
-                    Background = new SolidColorBrush(colors[start % colors.Length]), Foreground = Brushes.Black,
+                    Background = new SolidColorBrush(colors[start % colors.Length]), Foreground = Brushes.White, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0, MinWidth = 0,
                     ToolTip = $"{entry.Info.Name} · {FormatBytes(entry.Bytes)}",
-                    Content = area.Width > 90 && area.Height > 32 ? $"{entry.Info.Name}  ·  {FormatBytes(entry.Bytes)}" : "" };
+                    Content = area.Width > 90 && area.Height > 24 ? new TextBlock { Text = $"{entry.Info.Name}  ·  {FormatBytes(entry.Bytes)}", TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = area.Width - 14 } : null };
+                tile.Resources["ControlHoverBrush"] = new SolidColorBrush(Color.FromRgb(40, 91, 108));
+                tile.Resources["ControlPressedBrush"] = new SolidColorBrush(Color.FromRgb(25, 59, 73));
                 System.Windows.Automation.AutomationProperties.SetName(tile, entry.Info.Name);
                 tile.Click += (_, _) =>
                 {
