@@ -448,7 +448,7 @@ public partial class App : Application
 
         services.AddSingleton<RunGate>();
         services.AddSingleton(sp => new ProtectedPaths(sp.GetRequiredService<Clenzy.Core.Models.SystemPaths>()));
-        services.AddSingleton<ISafeDeletionService>(sp => new SafeDeletionService(sp.GetRequiredService<ProtectedPaths>()));
+        services.AddSingleton<ISafeDeletionService>(sp => new SafeDeletionService(sp.GetRequiredService<ProtectedPaths>(), path => Dispatcher.Invoke(() => RecoverableFiles.Recycle(path))));
         services.AddSingleton(sp => new RegistryScanner(
             sp.GetRequiredService<IRegistryAccess>(), sp.GetRequiredService<IFileProbe>(), sp.GetRequiredService<IEnvironmentExpander>()));
         services.AddSingleton(sp => new RegistryBackupService(

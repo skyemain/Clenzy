@@ -26,7 +26,7 @@ public sealed class RecycleBinModule : ICleanerModule
     public bool RequiresElevation => false;
     public bool SupportsPreview => true;
 
-    public bool IsEnabled(ClenzySettings settings) => settings.EmptyRecycleBin;
+    public bool IsEnabled(ClenzySettings settings) => settings.EmptyRecycleBin && !settings.RecycleCleanupFiles;
 
     public Task<ModuleScanResult> ScanAsync(ScanContext context, CancellationToken cancellationToken)
     {
@@ -81,7 +81,7 @@ public sealed class RecycleBinModule : ICleanerModule
     }
 
     public Task<ValidationResult> ValidateAsync(Finding finding, CleanContext context, CancellationToken cancellationToken) =>
-        Task.FromResult(finding.Action == ActionType.EmptyRecycleBin && finding.ModuleId == ModuleId && context.Settings.EmptyRecycleBin
+        Task.FromResult(finding.Action == ActionType.EmptyRecycleBin && finding.ModuleId == ModuleId && IsEnabled(context.Settings)
             ? ValidationResult.Valid
             : ValidationResult.Invalid("Emptying the Recycle Bin is not enabled."));
 

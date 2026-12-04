@@ -394,7 +394,7 @@ public sealed class SettingsViewModel : PageViewModel
             {
                 T("auto-clean", "Clean automatically when I sign in", "Opens a window, waits 5 seconds (you can cancel), scans, cleans and then closes itself. Also turns on starting with Windows.",
                     s => s.AutoCleanOnStartup, (s, v) => s.AutoCleanOnStartup = v,
-                    "Clean automatically at sign-in?", "Every time you sign in, Clenzy will open, wait 5 seconds, then permanently delete the categories you have enabled that are safe to run unattended (temp files, Prefetch, caches, and Chrome and Edge caches, closing those browsers if they are open). Your sign-ins, passwords and bookmarks are not touched. The Recycle Bin, privacy items, website storage and registry fixes are never done automatically. You can cancel during the countdown.", "Permanent"),
+                    "Clean automatically at sign-in?", "Every time you sign in, Clenzy will open, wait 5 seconds, then clean the categories you have enabled that are safe to run unattended (temp files, Prefetch, caches, and Chrome and Edge caches, closing those browsers if they are open). Your sign-ins, passwords and bookmarks are not touched. The Recycle Bin, privacy items, website storage and registry fixes are never done automatically. You can cancel during the countdown.", "Permanent"),
                 T("auto-ram", "Free up RAM after an automatic clean", "Once the clean finishes, memory held by idle programs is released. Nothing is closed.", s => s.FreeRamAfterAutoClean, (s, v) => s.FreeRamAfterAutoClean = v),
                 T("auto-close", "Close Clenzy after an automatic clean", "Shows the result for about 12 seconds, then closes. Off keeps the window open.", s => s.CloseAfterAutoClean, (s, v) => s.CloseAfterAutoClean = v),
                 T("admin-start", "Start with administrator rights (no prompt)", "Uses a Windows scheduled task so Windows Temp, Prefetch and Windows logs are cleaned at sign-in too. Turned on by itself the next time Clenzy runs as administrator while automatic cleaning is on.", s => s.ElevatedStartup, (s, v) => s.ElevatedStartup = v,
@@ -402,9 +402,10 @@ public sealed class SettingsViewModel : PageViewModel
             }),
             new("CLEANING BEHAVIOR", "One-click cleaning only runs categories that are safe to run unattended.", new[]
             {
+                T("recover-files", "Move cleanup files to the Recycle Bin", "Restore files from the Recycle Bin. Emptying the bin is disabled while this is on. Registry and servicing operations have separate recovery rules.", s => s.RecycleCleanupFiles, (s, v) => s.RecycleCleanupFiles = v),
                 T("review", "Always review before cleaning", "Shows every category and lets you deselect items before anything is deleted.", s => s.ReviewBeforeCleaning, (s, v) => s.ReviewBeforeCleaning = v)
             }),
-            new("SYSTEM JUNK", "Every item is permanently deleted. Only files older than a minimum age and inside approved folders are touched.", new[]
+            new("SYSTEM JUNK", "File cleanup uses the recovery option above and checks each approved folder.", new[]
             {
                 T("user-temp", "User temp folder (%TEMP%)", "Files in your temp folder that are not in use.", s => s.CleanUserTemp, (s, v) => s.CleanUserTemp = v),
                 T("win-temp", "Windows temp folder", "C:\\Windows\\Temp. Files in use are skipped. Requires administrator.", s => s.CleanWindowsTemp, (s, v) => s.CleanWindowsTemp = v, badge: "Administrator"),

@@ -148,6 +148,18 @@ public sealed class SafeDeletionServiceTests
     }
 
     [Fact]
+    public void Recovery_mode_never_falls_back_to_permanent_deletion()
+    {
+        using var h = new Harness();
+        var file = h.Temp.CreateFile("Users/tester/AppData/Local/Temp/recover.dat", 100, Harness.OldUtc);
+        var root = h.Deletion.Prepare(Rule(h.Paths.UserTemp), ExclusionPolicy.None, out _)!;
+        var entry = Entries(h.Deletion, root).Single();
+        var result = h.Deletion.DeleteFile(root, file, entry.LastWriteUtc.Ticks, entry.Length, DateTime.UtcNow, recycle: true);
+        Assert.Equal(OutcomeKind.Skipped, result.Kind);
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
     public void Locked_files_are_skipped_not_deleted()
     {
         using var h = new Harness();

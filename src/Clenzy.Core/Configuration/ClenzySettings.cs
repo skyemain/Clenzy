@@ -68,6 +68,7 @@ public sealed class ClenzySettings
     public bool ClearRecentItems { get; set; } = true;
     public bool ClearExplorerAddressHistory { get; set; } = true;
 
+    public bool RecycleCleanupFiles { get; set; }
     public bool ReviewBeforeCleaning { get; set; }
 
     // Registry
@@ -119,6 +120,7 @@ public sealed class ClenzySettings
         ClearRecentItems = ClearRecentItems,
         ClearExplorerAddressHistory = ClearExplorerAddressHistory,
         ReviewBeforeCleaning = ReviewBeforeCleaning,
+        RecycleCleanupFiles = RecycleCleanupFiles,
         ScanRegistry = ScanRegistry,
         CreateRestorePoint = CreateRestorePoint,
         ExcludedFolders = new List<string>(ExcludedFolders),

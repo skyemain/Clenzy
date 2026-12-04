@@ -130,7 +130,7 @@ public abstract class FileRuleModuleBase : ICleanerModule
                                 IsEligible = true,
                                 AutoCleanAllowed = rule.AutoCleanAllowed,
                                 ConfirmationRequired = rule.ConfirmationRequired,
-                                IsPermanent = true,
+                                IsPermanent = !context.Settings.RecycleCleanupFiles,
                                 RuleId = rule.Id,
                                 LastWriteUtcTicks = entry.LastWriteUtc.Ticks
                             });
@@ -288,7 +288,7 @@ public abstract class FileRuleModuleBase : ICleanerModule
             {
                 var root = roots[finding.RuleId!];
                 context.Reporter.Operation($"Cleaning {Name}: {cleaned + skipped + errors + 1:N0} of {findings.Count:N0} files…");
-                outcome = Deletion.DeleteFile(root, finding.Location, finding.LastWriteUtcTicks, finding.EstimatedBytes, context.NowUtc);
+                outcome = Deletion.DeleteFile(root, finding.Location, finding.LastWriteUtcTicks, finding.EstimatedBytes, context.NowUtc, context.Settings.RecycleCleanupFiles);
                 if (outcome.Kind == OutcomeKind.Cleaned)
                 {
                     var parent = Path.GetDirectoryName(finding.Location);

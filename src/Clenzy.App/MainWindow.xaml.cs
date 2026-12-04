@@ -29,6 +29,21 @@ public partial class MainWindow : Window
             try { UpdateBadge.Visibility = await Services.WindowsUpdates.Check(false) != null ? Visibility.Visible : Visibility.Collapsed; }
             catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         };
+        var diskMonitor = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
+        void CheckSpace()
+        {
+            try
+            {
+                var disk = new System.IO.DriveInfo(System.IO.Path.GetPathRoot(Environment.SystemDirectory)!);
+                var free = disk.AvailableFreeSpace;
+                DiskWarning.Visibility = free < Math.Min(10L << 30, disk.TotalSize / 10) ? Visibility.Visible : Visibility.Collapsed;
+                DiskWarning.ToolTip = $"{free / 1073741824d:N1} GB available. Inspect storage.";
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { DiskWarning.Visibility = Visibility.Collapsed; }
+        }
+        Loaded += (_, _) => { CheckSpace(); diskMonitor.Start(); };
+        diskMonitor.Tick += (_, _) => CheckSpace();
+        Closed += (_, _) => diskMonitor.Stop();
         PreviewKeyDown += OnPreviewKeyDown;
         StateChanged += OnStateChanged;
         Closing += OnClosing;

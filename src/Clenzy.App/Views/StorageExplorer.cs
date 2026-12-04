@@ -39,8 +39,8 @@ internal sealed class StorageExplorer : Forms.Form
         Button("Refresh", () => { if (_root != null) StartScan(_root.Info.FullName); });
         Button("Show in Explorer", Reveal);
         Button("Recycle Bin", () => Open("shell:RecycleBinFolder"));
-        Button("Installed apps", () => Open("ms-settings:appsfeatures"));
-        Button("Cloud files", () => { var cloud = Environment.GetEnvironmentVariable("OneDrive"); if (Directory.Exists(cloud)) Open(cloud); else _status.Text = "Choose your cloud folder in File Explorer to manage offline copies."; });
+        Button("Installed apps", () => AppInventory.Show(this, StartScan));
+        Button("Cloud files", OpenCloudFolders);
         _mode.SelectedIndexChanged += (_, _) => RefreshItems();
         _items.DoubleClick += (_, _) => { if (_items.SelectedItems.Count == 0) return; var item = (Entry)_items.SelectedItems[0].Tag!; if (item.Children != null && _current != null) { _parents.Push(_current); _current = item; RefreshItems(); } else Reveal(); };
         _map.Paint += (_, e) => DrawMap(e.Graphics);
@@ -73,6 +73,24 @@ internal sealed class StorageExplorer : Forms.Form
     }
 
     private static void Open(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+    private void OpenCloudFolders()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var paths = new[] { Environment.GetEnvironmentVariable("OneDrive"), Environment.GetEnvironmentVariable("OneDriveConsumer"),
+            Environment.GetEnvironmentVariable("OneDriveCommercial"), Path.Combine(home, "Dropbox"), Path.Combine(home, "Google Drive") }
+            .OfType<string>().Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
+        var menu = new Forms.ContextMenuStrip();
+        menu.Closed += (_, _) => BeginInvoke(new Action(menu.Dispose));
+        foreach (var path in paths) menu.Items.Add(Path.GetFileName(path), null, (_, _) => Open(path));
+        menu.Items.Add("Choose another cloud folder…", null, (_, _) =>
+        {
+            using var picker = new Forms.FolderBrowserDialog();
+            if (picker.ShowDialog(this) == Forms.DialogResult.OK) Open(picker.SelectedPath);
+        });
+        _status.Text = "In Explorer, right-click a synced item and choose the provider’s online-only or free-up-space action.";
+        menu.Show(Forms.Cursor.Position);
+    }
+
     private void Reveal()
     {
         if (_items.SelectedItems.Count != 1) { _status.Text = "Select one file or folder."; return; }
@@ -237,8 +255,7 @@ internal sealed class StorageExplorer : Forms.Form
                 for (var parent = file.Directory; parent != null; parent = parent.Parent)
                     if ((parent.Attributes & FileAttributes.ReparsePoint) != 0) { linked = true; break; }
                 if (linked) { skipped++; continue; }
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(file.FullName, Microsoft.VisualBasic.FileIO.UIOption.AllDialogs,
-                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+                Clenzy.Windows.RecoverableFiles.Recycle(file.FullName);
             }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) when (Unavailable(ex)) { skipped++; }

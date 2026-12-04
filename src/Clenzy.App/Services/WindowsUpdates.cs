@@ -59,6 +59,35 @@ internal static class WindowsUpdates
 
     public static void Later() => Save(Read() with { RemindAfter = DateTime.UtcNow.AddDays(7) });
     private static string FileName(Version version) => $"Clenzy-{version}-win-x64.exe";
-    public static void Download(Version version) =>
-        Process.Start(new ProcessStartInfo($"https://github.com/skyemain/Clenzy/releases/download/windows-v{version}/{FileName(version)}") { UseShellExecute = true })?.Dispose();
+    public static async Task Install(Version version)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/skyemain/Clenzy/releases/tags/windows-v{version}");
+        request.Headers.UserAgent.ParseAdd("Clenzy-Windows/1");
+        using var metadata = await Client.SendAsync(request);
+        metadata.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await metadata.Content.ReadAsStringAsync());
+        var asset = document.RootElement.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == FileName(version));
+        if (asset.ValueKind == JsonValueKind.Undefined || !asset.TryGetProperty("digest", out var digest) ||
+            digest.GetString() is not string expected || !expected.StartsWith("sha256:", StringComparison.Ordinal))
+            throw new IOException("The release has no verified installer.");
+        var url = $"https://github.com/skyemain/Clenzy/releases/download/windows-v{version}/{FileName(version)}";
+        using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        var folder = Directory.CreateTempSubdirectory("Clenzy-update-");
+        var path = Path.Combine(folder.FullName, FileName(version));
+        try
+        {
+            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var content = await response.Content.ReadAsStreamAsync())
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10)))
+                await content.CopyToAsync(target, timeout.Token);
+            using var verified = File.OpenRead(path);
+            var hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(verified));
+            if (!string.Equals("sha256:" + hash, expected, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("The installer failed verification.");
+            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch { folder.Delete(true); throw; }
+    }
 }

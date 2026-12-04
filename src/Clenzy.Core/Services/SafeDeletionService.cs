@@ -63,7 +63,7 @@ public interface ISafeDeletionService
     Eligibility Evaluate(PreparedRoot root, in FileSnapshot file, DateTime nowUtc);
 
     /// <summary>Revalidates and permanently deletes one file inside an approved root.</summary>
-    DeletionOutcome DeleteFile(PreparedRoot root, string path, long expectedLastWriteTicks, long expectedLength, DateTime nowUtc);
+    DeletionOutcome DeleteFile(PreparedRoot root, string path, long expectedLastWriteTicks, long expectedLength, DateTime nowUtc, bool recycle = false);
 
     /// <summary>Removes directories that became empty, from the supplied starting points upward, never the root itself.</summary>
     int PruneEmptyDirectories(PreparedRoot root, IEnumerable<string> startDirectories, CancellationToken cancellationToken);
@@ -77,9 +77,12 @@ public sealed class SafeDeletionService : ISafeDeletionService
 {
     private readonly ProtectedPaths _protected;
 
-    public SafeDeletionService(ProtectedPaths protectedPaths)
+    private readonly Action<string>? _recycle;
+
+    public SafeDeletionService(ProtectedPaths protectedPaths, Action<string>? recycleFile = null)
     {
         _protected = protectedPaths;
+        _recycle = recycleFile;
     }
 
     public PreparedRoot? Prepare(FileCleanRule rule, ExclusionPolicy exclusions, out string? skipReason)
@@ -298,7 +301,7 @@ public sealed class SafeDeletionService : ISafeDeletionService
         return list;
     }
 
-    public DeletionOutcome DeleteFile(PreparedRoot root, string path, long expectedLastWriteTicks, long expectedLength, DateTime nowUtc)
+    public DeletionOutcome DeleteFile(PreparedRoot root, string path, long expectedLastWriteTicks, long expectedLength, DateTime nowUtc, bool recycle = false)
     {
         if (!PathGuard.TryCanonicalize(path, out var canonical, out var error))
         {
@@ -365,7 +368,13 @@ public sealed class SafeDeletionService : ISafeDeletionService
             }
 
             var length = file.Length;
-            file.Delete();
+            if (recycle)
+            {
+                if (_recycle == null) return DeletionOutcome.Skipped("Recovery is unavailable");
+                _recycle(canonical);
+                length = 0; // Recycled bytes still occupy the volume.
+            }
+            else file.Delete();
             file.Refresh();
             return file.Exists
                 ? DeletionOutcome.Failed("File still exists after deletion")
