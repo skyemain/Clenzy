@@ -450,7 +450,9 @@ public sealed class MainViewModel : ObservableObject
 
     public Task ReviewWindows11DiskCleanupAsync() => RunAsync(automatic: false, maintenanceReview: true);
 
-    private async Task RunAsync(bool automatic, bool maintenanceReview = false)
+    public Task RunDeepCleanAsync() => RunAsync(automatic: false, maintenanceReview: true, deepClean: true);
+
+    private async Task RunAsync(bool automatic, bool maintenanceReview = false, bool deepClean = false)
     {
         if (!CanStart)
         {
@@ -490,6 +492,11 @@ public sealed class MainViewModel : ObservableObject
             settings.ClearActivityHistory = false;
             settings.ClearBrowserSiteStorage = false;
             settings.ScanRegistry = false;
+        }
+        if (deepClean)
+        {
+            settings.ScanAppCaches = true;
+            settings.RecycleCleanupFiles = true;
         }
         if (automatic)
         {
@@ -564,6 +571,7 @@ public sealed class MainViewModel : ObservableObject
             var clean = await Task.Run(() => _ctx.Engine.CleanAsync(plan, settings, cleanProgress, token), CancellationToken.None).ConfigureAwait(true);
             _clean = clean;
             Complete(scan, clean, mode, automatic && forced);
+            if (deepClean) CurrentPage = new DetailsViewModel(scan, clean, () => CurrentPage = null);
         }
         catch (EngineBusyException ex)
         {

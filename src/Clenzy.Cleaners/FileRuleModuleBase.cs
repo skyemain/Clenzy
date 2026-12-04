@@ -251,6 +251,7 @@ public abstract class FileRuleModuleBase : ICleanerModule
         var roots = PrepareRoots(context.Settings, context.IsElevated, context.Exclusions);
         var outcomes = new List<ActionOutcome>();
         var perCategory = new Dictionary<string, CategoryAccumulator>(StringComparer.Ordinal);
+        long recycled = 0;
         var parents = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var canceled = false;
         var cleaned = 0;
@@ -309,10 +310,12 @@ public abstract class FileRuleModuleBase : ICleanerModule
             {
                 case OutcomeKind.Cleaned:
                     cleaned++;
+                    if (context.Settings.RecycleCleanupFiles) recycled += finding.EstimatedBytes;
                     acc.Cleaned++;
                     acc.Recovered += outcome.Bytes;
                     recovered += outcome.Bytes;
-                    Log.Audit($"DELETED {finding.Location} ({outcome.Bytes} bytes) [{ModuleId}/{finding.Category}]");
+                    var disposition = context.Settings.RecycleCleanupFiles ? "RECYCLED" : "DELETED";
+                    Log.Audit($"{disposition} {finding.Location} ({finding.EstimatedBytes} bytes) [{ModuleId}/{finding.Category}]");
                     context.Reporter.Processed(1, outcome.Bytes, 0, 0);
                     break;
 
@@ -355,6 +358,7 @@ public abstract class FileRuleModuleBase : ICleanerModule
             ItemsSkipped = skipped,
             Errors = errors,
             BytesRecovered = recovered,
+            BytesRecycled = recycled,
             WasCanceled = canceled,
             DirectoriesRemoved = removedDirectories,
             Outcomes = outcomes,

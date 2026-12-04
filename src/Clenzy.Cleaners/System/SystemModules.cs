@@ -84,6 +84,34 @@ public static class SystemModuleFactory
                 deletion, log),
 
             new SystemFileModule(
+                "system.app-caches", "App and developer caches",
+                "Downloads and network caches that these tools can rebuild. Active and recent files are skipped.",
+                false, RiskLevel.Low, s => s.ScanAppCaches,
+                (_, _) =>
+                {
+                    var plan = new RulePlan();
+                    foreach (var (category, folder) in new[]
+                    {
+                        ("npm downloads", Path.Combine(local, "npm-cache", "_cacache")),
+                        ("pip HTTP cache", Path.Combine(local, "pip", "Cache", "http-v2")),
+                        ("NuGet HTTP cache", Path.Combine(local, "NuGet", "v3-cache")),
+                        ("Visual Studio Code web cache", Path.Combine(paths.RoamingAppData, "Code", "Cache", "Cache_Data"))
+                    })
+                    {
+                        var cache = Single("app-cache", category, "Regenerable cache file older than seven days",
+                            folder, DiagnosticsMinAge, RiskLevel.Low);
+                        plan.Rules.AddRange(cache.Rules.Select(rule => rule with
+                        {
+                            AutoCleanAllowed = false,
+                            ConfirmationRequired = true,
+                            PruneEmptyDirectories = false
+                        }));
+                    }
+                    return plan;
+                },
+                deletion, log),
+
+            new SystemFileModule(
                 "system.prefetch", "Prefetch files",
                 "Windows prefetch (*.pf) files. Windows recreates them as you use apps; the first launch of each app may be slightly slower. Requires administrator.",
                 true, RiskLevel.Low,

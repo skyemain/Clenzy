@@ -41,6 +41,8 @@ public sealed class ModuleCleanResult
     /// <summary>Skipped items and errors (capped). Successful deletions are not retained individually.</summary>
     public IReadOnlyList<ActionOutcome> Outcomes { get; init; } = Array.Empty<ActionOutcome>();
 
+    public long BytesRecycled { get; init; }
+
     public int DirectoriesRemoved { get; init; }
 }
 
@@ -52,6 +54,7 @@ public sealed class CleanReport
     public IReadOnlyList<ModuleCleanResult> Modules { get; init; } = Array.Empty<ModuleCleanResult>();
 
     public long BytesRecovered => Modules.Sum(m => m.BytesRecovered);
+    public long BytesRecycled => Modules.Sum(m => m.BytesRecycled);
     public int ItemsCleaned => Modules.Sum(m => m.ItemsCleaned);
     public int ItemsSkipped => Modules.Sum(m => m.ItemsSkipped);
     public int Errors => Modules.Sum(m => m.Errors);

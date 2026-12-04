@@ -13,7 +13,7 @@ public sealed class DetailsViewModel : PageViewModel
     private const int MaxProblems = 500;
 
     public DetailsViewModel(ScanReport scan, CleanReport? clean, Action back)
-        : base("Details", back)
+        : base(clean is null ? "Scan details" : "Cleanup receipt", back)
     {
         var cleaned = clean?.Modules.SelectMany(m => m.Categories).ToDictionary(c => (c.ModuleId, c.Category))
                       ?? new Dictionary<(string, string), CategoryResult>();
@@ -74,7 +74,7 @@ public sealed class DetailsViewModel : PageViewModel
         Problems = problems.Take(MaxProblems).ToList();
         Summary = clean is null
             ? $"Scan only · {ByteFormatter.Format(scan.EligibleBytes)} eligible · {scan.TotalItemsScanned:N0} items examined"
-            : $"Recovered {ByteFormatter.Format(clean.BytesRecovered)} · {clean.ItemsCleaned:N0} cleaned · {clean.ItemsSkipped:N0} skipped · {clean.Errors:N0} errors · {clean.Duration.TotalSeconds:0.0} s" + (clean.WasCanceled ? " · canceled" : string.Empty);
+            : $"{ByteFormatter.Format(clean.BytesRecovered)} removed permanently · {ByteFormatter.Format(clean.BytesRecycled)} moved to Recycle Bin · {clean.ItemsCleaned:N0} cleaned · {clean.ItemsSkipped:N0} skipped · {clean.Errors:N0} errors" + (clean.WasCanceled ? " · canceled" : string.Empty);
         ProblemsNote = TotalProblems > MaxProblems ? $"Showing the first {MaxProblems:N0} of {TotalProblems:N0}. The full list is in the log." : string.Empty;
     }
 

@@ -68,6 +68,9 @@ public sealed class ClenzySettings
     public bool ClearRecentItems { get; set; } = true;
     public bool ClearExplorerAddressHistory { get; set; } = true;
 
+    [JsonIgnore]
+    public bool ScanAppCaches { get; set; }
+
     public bool RecycleCleanupFiles { get; set; }
     public bool ReviewBeforeCleaning { get; set; }
 
@@ -120,6 +123,7 @@ public sealed class ClenzySettings
         ClearRecentItems = ClearRecentItems,
         ClearExplorerAddressHistory = ClearExplorerAddressHistory,
         ReviewBeforeCleaning = ReviewBeforeCleaning,
+        ScanAppCaches = ScanAppCaches,
         RecycleCleanupFiles = RecycleCleanupFiles,
         ScanRegistry = ScanRegistry,
         CreateRestorePoint = CreateRestorePoint,

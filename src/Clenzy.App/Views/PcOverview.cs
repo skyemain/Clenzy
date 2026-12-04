@@ -15,7 +15,7 @@ internal sealed class PcOverview : UserControl
     private static readonly Color Violet = Color.FromRgb(195, 151, 255);
     private static readonly Color Amber = Color.FromRgb(255, 181, 103);
 
-    public PcOverview(Action<string, int, string?> explore, Action maintenance, Action home, Action updates)
+    public PcOverview(Action<string, int, string?> explore, Action maintenance, Action deepClean, Action updates)
     {
         var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
         string available = "Storage unavailable";
@@ -49,9 +49,9 @@ internal sealed class PcOverview : UserControl
             disk.Children.RemoveAt(disk.Children.Count - 1);
         }
         hero.Children.Add(disk);
-        var clean = new Button { Content = "Open Quick Clean", VerticalAlignment = VerticalAlignment.Center };
+        var clean = new Button { Content = "Scan for deep cleanup", VerticalAlignment = VerticalAlignment.Center };
         clean.SetResourceReference(StyleProperty, "AccentButton");
-        clean.Click += (_, _) => home();
+        clean.Click += (_, _) => deepClean();
         Grid.SetColumn(clean, 1);
         hero.Children.Add(clean);
         var surface = new Border { Child = hero, Padding = new Thickness(12), CornerRadius = new CornerRadius(17),

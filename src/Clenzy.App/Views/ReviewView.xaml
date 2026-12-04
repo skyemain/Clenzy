@@ -16,23 +16,30 @@
                 </StackPanel>
             </StackPanel>
         </Border>
-        <ScrollViewer Style="{StaticResource PageScroll}">
-            <StackPanel>
-                <TextBlock Text="{Binding Intro}" Style="{StaticResource SecondaryText}" FontSize="13" Margin="0,4,0,8" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource LinkButton}" Content="Select all" Click="SelectAll_Click" />
-                    <Button Style="{StaticResource LinkButton}" Content="Select none" Click="SelectNone_Click" Margin="8,0,0,0" />
-                </StackPanel>
-                <ItemsControl ItemsSource="{Binding Sections}" Focusable="False" IsTabStop="False">
-                    <ItemsControl.ItemTemplate>
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="{Binding ScanSummary}" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Intro}" Style="{StaticResource SecondaryText}" Margin="0,4,0,4"/>
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource LinkButton}" Content="Select all" Click="SelectAll_Click"/>
+                <Button Style="{StaticResource LinkButton}" Content="Clear selection" Click="SelectNone_Click" Margin="8,0,0,0"/>
+            </StackPanel>
+        </StackPanel>
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <ListBox x:Name="CategoryList" ItemsSource="{Binding Sections}" SelectedIndex="0" IsSynchronizedWithCurrentItem="True"
+                     DisplayMemberPath="Title" Foreground="{DynamicResource TextBrush}" Background="{DynamicResource CardBrush}"
+                     BorderThickness="0" Margin="0,0,15,0" AutomationProperties.Name="Cleanup categories"/>
+            <ScrollViewer Grid.Column="1" Style="{StaticResource PageScroll}">
+                <ContentControl Content="{Binding SelectedItem, ElementName=CategoryList}">
+                    <ContentControl.ContentTemplate>
                         <DataTemplate DataType="{x:Type vm:ReviewSectionViewModel}">
                             <StackPanel>
                                 <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitle}" />
                                 <ItemsControl ItemsSource="{Binding Items}" Focusable="False" IsTabStop="False">
-                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:ReviewItemViewModel}">
-                                            <Border Style="{StaticResource Card}" Margin="0,0,10,10">
+                                            <Border Padding="8,10" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                                                 <StackPanel>
                                                 <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
                                                           AutomationProperties.Name="{Binding Category}">
@@ -43,7 +50,8 @@
                                                         </Grid.ColumnDefinitions>
                                                         <StackPanel>
                                                             <TextBlock Text="{Binding Category}" FontWeight="SemiBold" />
-                                                            <TextBlock Text="{Binding CountText}" Style="{StaticResource SecondaryText}" />
+                                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Visibility="{Binding CanSelect, Converter={StaticResource BoolToVisibility}}"/>
+                                                            <TextBlock Text="{Binding CountText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                                                             <TextBlock Text="{Binding Note}" Style="{StaticResource SecondaryText}"
                                                                        Visibility="{Binding Note, Converter={StaticResource NotEmptyToVisibility}}" />
                                                         </StackPanel>
@@ -57,7 +65,7 @@
                                                     <ListBox ItemsSource="{Binding Files}" MaxHeight="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                                         <ListBox.ItemTemplate><DataTemplate>
                                                             <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" ToolTip="{Binding Location}">
-                                                                <TextBlock Text="{Binding Location}" TextTrimming="CharacterEllipsis"/>
+                                                                <TextBlock Text="{Binding Location}" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
                                                             </CheckBox>
                                                         </DataTemplate></ListBox.ItemTemplate>
                                                     </ListBox>
@@ -69,9 +77,9 @@
                                 </ItemsControl>
                             </StackPanel>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </ScrollViewer>
+        </Grid>
     </DockPanel>
 </UserControl>

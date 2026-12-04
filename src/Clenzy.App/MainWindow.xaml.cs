@@ -66,7 +66,11 @@ public partial class MainWindow : Window
                 ToolsHost.Content = new Views.StorageExplorer(mode, path);
             },
             () => { CloseTools(this, new RoutedEventArgs()); DebloatClick(this, new RoutedEventArgs()); },
-            () => CloseTools(this, new RoutedEventArgs()),
+            () =>
+            {
+                CloseTools(this, new RoutedEventArgs());
+                _ = _viewModel.RunDeepCleanAsync();
+            },
             () =>
             {
                 ToolsTitle.Text = "Windows Update";

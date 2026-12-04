@@ -36,7 +36,8 @@ public sealed class ReviewItemViewModel : ObservableObject
         _actionable = findings.Where(f => f.IsEligible && f.Action != ActionType.None).ToList();
         var first = findings[0];
         Risk = findings.Max(f => f.Risk);
-        IsPermanent = first.IsPermanent;
+        IsPermanent = _actionable.Any(f => f.IsPermanent);
+        Description = first.Description;
         NeedsConfirmation = _actionable.Any(f => f.ConfirmationRequired);
         SkipReason = _actionable.Count == 0 ? findings.FirstOrDefault(f => !f.IsEligible)?.SkipReason : null;
         Count = _actionable.Count;
@@ -55,6 +56,8 @@ public sealed class ReviewItemViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSelected));
         _changed();
     }
+
+    public string Description { get; }
 
     public string ModuleName { get; }
 
@@ -142,6 +145,7 @@ public sealed class ReviewViewModel : PageViewModel
         : base("Review before cleaning", () => { })
     {
         ForcedByPolicy = forcedByPolicy;
+        ScanSummary = $"{ByteFormatter.Format(scan.EligibleBytes)} eligible · {scan.Modules.Sum(module => module.SkippedItemCount):N0} skipped during scan";
         var sections = new List<ReviewSectionViewModel>();
         foreach (var group in scan.Modules.Where(m => m.Group != CleanerGroup.Registry).GroupBy(m => m.Group).OrderBy(g => g.Key))
         {
@@ -151,6 +155,16 @@ public sealed class ReviewViewModel : PageViewModel
                 foreach (var category in module.Findings.Where(f => f.Action != ActionType.RepairRegistryEntry).GroupBy(f => f.Category))
                 {
                     items.Add(new ReviewItemViewModel(module.ModuleName, category.Key, category.ToList(), Recalculate));
+                }
+                if (module.Findings.Count == 0 && module.Status != ModuleScanStatus.Disabled && !string.IsNullOrWhiteSpace(module.Message))
+                {
+                    var unavailable = new Finding
+                    {
+                        ModuleId = module.ModuleId, Group = module.Group, Category = module.ModuleName,
+                        Location = module.ModuleName, Description = module.Message, IsEligible = false,
+                        SkipReason = module.Message
+                    };
+                    items.Add(new ReviewItemViewModel(module.ModuleName, module.ModuleName, [unavailable], Recalculate));
                 }
             }
 
@@ -178,6 +192,7 @@ public sealed class ReviewViewModel : PageViewModel
 
     public IReadOnlyList<ReviewItemViewModel> AllItems { get; }
 
+    public string ScanSummary { get; }
     public bool ForcedByPolicy { get; }
 
     public string Intro => ForcedByPolicy
