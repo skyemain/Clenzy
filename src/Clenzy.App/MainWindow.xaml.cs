@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         StateChanged += (_, _) =>
         {
             bool maximized = WindowState == WindowState.Maximized;
-            ResizeWindowButton.Content = maximized ? "❐" : "□";
+            ResizeWindowButton.Content = maximized ? "\uE923" : "\uE922";
             System.Windows.Automation.AutomationProperties.SetName(ResizeWindowButton, maximized ? "Restore" : "Maximize");
         };
         Closing += OnClosing;

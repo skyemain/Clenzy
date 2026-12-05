@@ -83,7 +83,7 @@ jobs:
           # Installed Windows builds use this tag prefix to find their updates.
           $tag = "windows-development-v$version"
           $title = "Clenzy $version for Windows"
-          $notes = 'Windows x64 build with a simpler Home screen, system storage and live performance in Settings, and browser extension review in Debloat. Unsigned executable.'
+          $notes = 'Restores the circular Quick Clean control, aligns the borderless window controls, and gives Deep Clean and Free up RAM clear button states. Unsigned Windows x64 executable.'
           $assets = @("release/Clenzy-$version-win-x64.exe", 'release/SHA256SUMS.txt', 'release/THIRD-PARTY-NOTICES.txt')
           gh release view $tag --json tagName --jq .tagName 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
