@@ -767,7 +767,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void RefreshPrivacyRow()
     {
-        var row = Rows.FirstOrDefault(row => row.Group == CleanerGroup.Privacy);
+        var row = Rows.FirstOrDefault(category => category.Group == CleanerGroup.Privacy);
         if (_ctx.Settings.Current.ClearActivityHistory)
         {
             if (row is null)
