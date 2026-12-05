@@ -36,15 +36,25 @@ public partial class App : Application
         if (e.Args.Contains("--overview-smoke", StringComparer.OrdinalIgnoreCase))
         {
             ThemeManager.Start(false);
-            var overview = new Views.PcOverview();
+            var fixture = Directory.CreateTempSubdirectory("Clenzy-overview-");
+            foreach (var (name, size) in new[] { ("Downloads", 860), ("Videos", 620), ("AppData", 340), ("Documents", 200), ("Pictures", 150) })
+            {
+                var folder = fixture.CreateSubdirectory(name);
+                using var file = File.Create(Path.Combine(folder.FullName, "sample.bin"));
+                file.SetLength(size * 1024L);
+            }
+            var overview = new Views.PcOverview(fixture.FullName);
             var window = new Window { Width = 1100, Height = 820, Content = overview };
             window.SetResourceReference(Window.BackgroundProperty, "WindowBackgroundBrush");
             overview.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
             MainWindow = window;
-            window.ContentRendered += (_, _) =>
+            window.ContentRendered += async (_, _) =>
             {
                 try
                 {
+                    await overview.StorageMap.ScanCompletion;
+                    overview.StorageMap.VerifyDrillDown();
+                    window.UpdateLayout();
                     var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(1100, 820, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                     bitmap.Render(window);
                     var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
@@ -58,6 +68,7 @@ public partial class App : Application
                     File.WriteAllText(Path.Combine(Path.GetTempPath(), "Clenzy-overview-error.txt"), error.ToString());
                     Shutdown(2);
                 }
+                finally { fixture.Delete(recursive: true); }
             };
             window.Show();
             return;

@@ -22,8 +22,12 @@ internal sealed class PcStorageMap : StackPanel
     private CancellationTokenSource? _scan;
     private int _skipped;
 
-    public PcStorageMap()
+    private readonly string _rootPath;
+    internal Task ScanCompletion { get; private set; } = Task.CompletedTask;
+
+    public PcStorageMap(string? rootPath = null)
     {
+        _rootPath = rootPath ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         Children.Add(new TextBlock { Text = "Storage map", FontSize = 18, FontWeight = FontWeights.SemiBold });
         Children.Add(_path);
         var body = new Grid { Height = 180, Margin = new Thickness(0, 6, 0, 0) };
@@ -37,11 +41,11 @@ internal sealed class PcStorageMap : StackPanel
         Children.Add(body);
         _status.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
         Children.Add(_status);
-        Loaded += (_, _) => Scan();
+        Loaded += (_, _) => ScanCompletion = ScanAsync();
         Unloaded += (_, _) => _scan?.Cancel();
     }
 
-    private async void Scan()
+    private async Task ScanAsync()
     {
         _scan?.Cancel();
         using var operation = new CancellationTokenSource();
@@ -50,7 +54,7 @@ internal sealed class PcStorageMap : StackPanel
         try
         {
             int skipped = 0;
-            var profile = new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            var profile = new DirectoryInfo(_rootPath);
             var root = await Task.Run(() => StorageExplorer.Read(profile, operation.Token, ref skipped));
             if (operation.IsCancellationRequested) return;
             _skipped = skipped;
@@ -62,6 +66,17 @@ internal sealed class PcStorageMap : StackPanel
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         { if (!operation.IsCancellationRequested) _status.Text = "Home folders could not be measured."; }
         finally { if (_scan == operation) _scan = null; }
+    }
+
+    internal void VerifyDrillDown()
+    {
+        var root = _trail.Single();
+        var nested = root.Children!.First(entry => entry.Children is { Count: > 0 });
+        Open(nested);
+        if (_trail.Count != 2 || _rows.Children.Count != nested.Children!.Count)
+            throw new InvalidOperationException("Storage map did not display the selected folder.");
+        _trail.RemoveAt(1);
+        RenderFolder();
     }
 
     private void RenderFolder()

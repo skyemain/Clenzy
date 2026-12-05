@@ -14,7 +14,9 @@ internal sealed class PcOverview : UserControl
     private static readonly Color Blue = Color.FromRgb(94, 200, 252);
     private static readonly Color Violet = Color.FromRgb(195, 151, 255);
 
-    public PcOverview()
+    internal PcStorageMap StorageMap { get; }
+
+    public PcOverview(string? storageRoot = null)
     {
         var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
         string available = "Storage unavailable";
@@ -44,7 +46,8 @@ internal sealed class PcOverview : UserControl
         Divider();
         AddPerformance();
         Divider();
-        _sections.Children.Add(new PcStorageMap());
+        StorageMap = new PcStorageMap(storageRoot);
+        _sections.Children.Add(StorageMap);
         Content = new ScrollViewer { Content = _sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
