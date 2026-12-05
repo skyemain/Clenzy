@@ -31,7 +31,7 @@ internal static class BrowserRepairPage
         var address = Address(profile.Edge, extensionId);
         var marker = "Clenzy " + Guid.NewGuid().ToString("N");
         // A file URL survives Chromium's command-line URL filter and identifies this specific window.
-        var directory = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Clenzy", "BrowserRepair"));
+        var directory = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clenzy", "BrowserRepair"));
         // One reusable page per destination. No profile contents are included.
         var file = Path.Combine(directory.FullName, (profile.Edge ? "edge-" : "chrome-") + (extensionId ?? "search") + ".html");
         var instruction = extensionId == null ? "Target search provider: " + (profile.Edge ? "Bing." : "Google.") : "Review this extension and choose Remove to uninstall it.";

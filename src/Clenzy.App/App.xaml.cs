@@ -33,42 +33,32 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args.Contains("--overview-smoke", StringComparer.OrdinalIgnoreCase))
+        if (e.Args.Contains("--settings-smoke", StringComparer.OrdinalIgnoreCase))
         {
             ThemeManager.Start(false);
-            var fixture = Directory.CreateTempSubdirectory("Clenzy-overview-");
-            foreach (var (name, size) in new[] { ("Downloads", 860), ("Videos", 620), ("AppData", 340), ("Documents", 200), ("Pictures", 150) })
-            {
-                var folder = fixture.CreateSubdirectory(name);
-                using var file = File.Create(Path.Combine(folder.FullName, "sample.bin"));
-                file.SetLength(size * 1024L);
-            }
-            var overview = new Views.PcOverview(fixture.FullName);
-            var window = new Window { Width = 1100, Height = 820, Content = overview };
+            var settings = new Views.SettingsView();
+            var window = new Window { Width = 1100, Height = 820, Content = settings };
             window.SetResourceReference(Window.BackgroundProperty, "WindowBackgroundBrush");
-            overview.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
+            settings.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
             MainWindow = window;
-            window.ContentRendered += async (_, _) =>
+            window.ContentRendered += (_, _) =>
             {
                 try
                 {
-                    await overview.StorageMap.ScanCompletion;
-                    overview.StorageMap.VerifyDrillDown();
                     window.UpdateLayout();
                     var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(1100, 820, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                     bitmap.Render(window);
                     var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
                     encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using var output = File.Create(Path.Combine(Path.GetTempPath(), "Clenzy-PC-overview.png"));
+                    using var output = File.Create(Path.Combine(Path.GetTempPath(), "Clenzy-settings.png"));
                     encoder.Save(output);
                     Shutdown(0);
                 }
                 catch (Exception error)
                 {
-                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "Clenzy-overview-error.txt"), error.ToString());
+                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "Clenzy-settings-error.txt"), error.ToString());
                     Shutdown(2);
                 }
-                finally { fixture.Delete(recursive: true); }
             };
             window.Show();
             return;

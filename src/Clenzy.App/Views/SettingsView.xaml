@@ -4,16 +4,20 @@
              xmlns:vm="clr-namespace:Clenzy.Presentation.ViewModels;assembly=Clenzy.Presentation">
     <ScrollViewer Style="{StaticResource PageScroll}">
         <StackPanel Margin="40,0,40,28" MaxWidth="1100">
+            <DockPanel Margin="0,4,0,14">
+                <Button DockPanel.Dock="Right" Content="Debloat" Click="DebloatClick" Margin="12,0,0,0" VerticalAlignment="Top"/>
+            <WrapPanel>
+                <Button x:Name="CheckUpdates" Content="Check for Clenzy updates" Click="CheckUpdate"/>
+                <Button x:Name="DownloadUpdate" Margin="8,0" Visibility="Collapsed" Click="Download"/>
+                <TextBlock x:Name="UpdateStatus" Margin="8,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </WrapPanel>
+            </DockPanel>
+            <ContentControl x:Name="VitalsHost" Margin="0,0,0,14"/>
             <Border Margin="0,4,0,0" Padding="14,10" CornerRadius="10" Background="{DynamicResource InfoBackgroundBrush}"
                     Visibility="{Binding Message, Converter={StaticResource NotEmptyToVisibility}}">
                 <TextBlock Text="{Binding Message}" FontSize="12" />
             </Border>
 
-            <WrapPanel Margin="0,8">
-                <Button x:Name="CheckUpdates" Content="Check for Clenzy updates" Click="CheckUpdate"/>
-                <Button x:Name="DownloadUpdate" Margin="8,0" Visibility="Collapsed" Click="Download"/>
-                <TextBlock x:Name="UpdateStatus" Margin="8,0" VerticalAlignment="Center"/>
-            </WrapPanel>
             <StackPanel Visibility="{Binding InstallerAvailable, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Text="[ INSTALLATION ]" Style="{StaticResource SectionTitle}" />
                 <Border Style="{StaticResource Card}">

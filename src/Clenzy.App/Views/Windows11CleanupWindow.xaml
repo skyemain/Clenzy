@@ -18,10 +18,10 @@
     <TextBlock Text="Check downloads and startup files for malware and unwanted programs." Margin="8,0,0,20" TextWrapping="Wrap"/>
     <Button Content="Run full deep PC scan" Click="ScanClick" Padding="20" Margin="0,0,0,8"/>
     <TextBlock Text="Inspect installed apps, privacy settings, startup entries and optional services. Review each change before applying." Margin="8,0" TextWrapping="Wrap"/>
-    <Button Content="Fix my browser" Click="BrowserClick" Padding="20" Margin="0,16,0,8"/>
+    <Button Content="Scan browser extensions" Click="BrowserClick" Padding="20" Margin="0,16,0,8"/>
     <TextBlock Text="Review extensions and repair search settings in Chrome and Edge." Margin="8,0"/>
   </StackPanel>
-  <DockPanel x:Name="BrowserPanel" Grid.Row="2" Visibility="Collapsed"><Button Content="Refresh profiles" Click="BrowserClick" DockPanel.Dock="Top" HorizontalAlignment="Left"/><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileRows"/></ScrollViewer></DockPanel>
+  <DockPanel x:Name="BrowserPanel" Grid.Row="2" Visibility="Collapsed"><Button Content="Rescan browser extensions" Click="BrowserClick" DockPanel.Dock="Top" HorizontalAlignment="Left"/><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileRows"/></ScrollViewer></DockPanel>
   <StackPanel x:Name="MalwarePanel" Grid.Row="2" Visibility="Collapsed">
     <WrapPanel><Button x:Name="QuickThreat" Content="Scan downloads and startup" Click="QuickClick"/><Button x:Name="FolderThreat" Content="Scan a folder" Click="FolderClick" Margin="8,0"/><Button x:Name="StopThreat" Content="Cancel scan" Click="CancelThreat" Visibility="Collapsed"/></WrapPanel>
     <ListBox x:Name="ThreatResults" MaxHeight="200" Margin="0,12" SelectionChanged="ThreatSelected"/>

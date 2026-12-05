@@ -49,81 +49,9 @@ public partial class MainWindow : Window
         Closing += OnClosing;
     }
 
-    private void StorageClick(object sender, RoutedEventArgs e)
-    {
-        if (_viewModel.IsBusy) return;
-        ToolsSurface.Visibility = Visibility.Visible;
-        ShowOverview();
-    }
+    private async void DeepCleanClick(object sender, RoutedEventArgs e) => await _viewModel.RunDeepCleanAsync();
 
-    private bool _overviewFolderOpen;
-
-    private void ShowOverview()
-    {
-        ToolsTitle.Text = "Your PC overview";
-        _overviewFolderOpen = false;
-        var lastScan = _viewModel.LastScan;
-        if (lastScan is { WasCanceled: true } || lastScan?.Modules.Any(module =>
-            module.ModuleId == "system.app-caches" && module.Status != Clenzy.Core.Models.ModuleScanStatus.Disabled) != true)
-            lastScan = null;
-        ToolsHost.Content = new Views.PcOverview(lastScan: lastScan, scan: () =>
-        {
-            HideTools();
-            _ = _viewModel.RunDeepCleanAsync();
-        }, largeFiles: folder =>
-        {
-            _overviewFolderOpen = true;
-            ToolsTitle.Text = "Large & old files";
-            ToolsHost.Content = new Views.StorageExplorer(1, folder);
-        });
-    }
-
-    private void ShowAdvancedTools(object sender, RoutedEventArgs e)
-    {
-        _overviewFolderOpen = false;
-        ToolsTitle.Text = "Advanced tools";
-        ToolsHost.Content = new Views.PcTools(
-            (title, mode, path) =>
-            {
-                ToolsTitle.Text = title;
-                ToolsHost.Content = new Views.StorageExplorer(mode, path);
-            },
-            () => { HideTools(); DebloatClick(this, new RoutedEventArgs()); },
-            () =>
-            {
-                HideTools();
-                _ = _viewModel.RunDeepCleanAsync();
-            },
-            () =>
-            {
-                ToolsTitle.Text = "Windows Update";
-                ToolsHost.Content = new Views.PcUpdates();
-            });
-    }
-
-    private void CloseTools(object sender, RoutedEventArgs e)
-    {
-        if (ToolsHost.Content is Views.StorageExplorer or Views.PcUpdates)
-        {
-            if (_overviewFolderOpen) ShowOverview();
-            else ShowAdvancedTools(this, new RoutedEventArgs());
-            return;
-        }
-        if (ToolsHost.Content is Views.PcTools)
-        {
-            ShowOverview();
-            return;
-        }
-        HideTools();
-    }
-
-    private void HideTools()
-    {
-        ToolsSurface.Visibility = Visibility.Collapsed;
-        ToolsHost.Content = null;
-    }
-
-    private void DebloatClick(object sender, RoutedEventArgs e)
+    internal void OpenDebloat()
     {
         if (_viewModel.IsBusy) return;
         var page = new Views.Windows11CleanupWindow();

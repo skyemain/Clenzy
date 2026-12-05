@@ -119,7 +119,7 @@ public partial class Windows11CleanupWindow : Window
         BrowserPanel.Visibility = Visibility.Visible;
         ProfileRows.Children.Clear();
         SetBusy(true);
-        Status.Text = "Reading browser profiles…";
+        Status.Text = "Scanning installed Chrome and Edge extensions…";
         try
         {
             var profiles = await Task.Run(BrowserInventory.Read);
@@ -130,7 +130,10 @@ public partial class Windows11CleanupWindow : Window
                 foreach (var extension in profile.Extensions)
                     AddBrowserAction(profile, "Remove " + extension.Name, extension.Id);
             }
-            Status.Text = profiles.Count == 0 ? "No Chrome or Edge profiles found." : "Select Remove to start uninstalling an extension. Reset restores Bing in Edge or Google in Chrome. Refresh after making changes.";
+            int count = profiles.Sum(profile => profile.Extensions.Count);
+            Status.Text = profiles.Count == 0 ? "No Chrome or Edge profiles found."
+                : count == 0 ? "No extensions found in the scanned profiles."
+                : $"{count:N0} extensions found. Select Remove, then confirm in Chrome or Edge.";
         }
         catch (Exception ex) { Status.Text = "Could not read browser profiles. " + ex.Message; }
         finally { SetBusy(false); }

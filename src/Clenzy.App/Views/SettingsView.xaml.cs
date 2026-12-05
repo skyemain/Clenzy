@@ -9,8 +9,14 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        VitalsHost.Content = new PcVitals();
         Loaded += async (_, _) => await Refresh(false);
     }
+    private void DebloatClick(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow window) window.OpenDebloat();
+    }
+
     private Version? _available;
     private async void CheckUpdate(object sender, RoutedEventArgs e) => await Refresh(true);
     private async Task Refresh(bool manual)
