@@ -38,19 +38,7 @@
                     <Button x:Name="ResizeWindowButton" Style="{StaticResource FlatAction}" Content="□" Width="40" Click="ToggleWindowSize" AutomationProperties.Name="Maximize"/>
                     <Button Style="{StaticResource FlatAction}" Content="×" Width="40" Click="CloseWindow" AutomationProperties.Name="Close"/>
                 </StackPanel>
-                <TextBlock Text="✦  Clenzy" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
-            </DockPanel>
-        </Border>
-
-        <Grid Grid.Row="1" Margin="40,12,32,6" Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibility}}">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Image Source="/Assets/Clenzy.png" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality" />
-                <TextBlock Text="CLENZY" FontFamily="{StaticResource MonoFont}" FontSize="13" FontWeight="SemiBold"
-                           Margin="12,0,0,0" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding ShortVersion}" Style="{StaticResource SecondaryText}" FontFamily="{StaticResource MonoFont}"
-                           FontSize="11" Margin="10,2,0,0" VerticalAlignment="Center" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True" Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibility}}">
             <Button x:Name="DiskWarning" Visibility="Collapsed" Content="Low disk space" ToolTip="Inspect storage" Command="{Binding OpenSettingsCommand}" Margin="0,0,8,0"/>
             <Button x:Name="UpdateBadge" Content="Update available" Margin="0,0,8,0" Visibility="Collapsed" Command="{Binding OpenSettingsCommand}"/>
             <Button Content="Deep Clean" Style="{StaticResource LinkButton}" Margin="0,0,12,0" Click="DeepCleanClick"/>
@@ -58,7 +46,12 @@
                     Command="{Binding OpenSettingsCommand}" ToolTip="Settings"
                     AutomationProperties.Name="Settings" />
             </StackPanel>
-        </Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="✦  Clenzy" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBlock Text="{Binding ShortVersion}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="9,0,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
         <Grid Grid.Row="1" Margin="32,12,40,6" Visibility="{Binding IsHome, Converter={StaticResource InverseBoolToVisibility}}">
             <Grid.ColumnDefinitions>
