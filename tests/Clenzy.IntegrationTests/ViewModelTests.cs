@@ -78,7 +78,7 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task Disabled_categories_are_labelled_and_never_touched()
+    public async Task Disabled_browser_is_labelled_and_disabled_privacy_is_hidden()
     {
         using var h = new PresentationHarness(s => s.CleanUserTemp = true);
         h.UserTempFile("a.tmp", 100);
@@ -86,7 +86,7 @@ public sealed class MainViewModelTests
         await h.Main.PrimaryCommand.ExecuteAsync();
 
         Assert.Equal("Disabled in settings", h.Main.Rows.Single(r => r.Group == CleanerGroup.Chrome).Status);
-        Assert.Equal("Disabled in settings", h.Main.Rows.Single(r => r.Group == CleanerGroup.Privacy).Status);
+        Assert.DoesNotContain(h.Main.Rows, r => r.Group == CleanerGroup.Privacy);
     }
 
     [Fact]
@@ -709,6 +709,26 @@ public sealed class SettingsViewModelTests
     {
         h.Main.OpenSettingsCommand.Execute(null);
         return Assert.IsType<SettingsViewModel>(h.Main.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Home_privacy_row_follows_the_settings_toggle()
+    {
+        using var h = new PresentationHarness();
+        Assert.DoesNotContain(h.Main.Rows, row => row.Group == CleanerGroup.Privacy);
+
+        var settings = Open(h);
+        h.Dialogs.Answer = true;
+        await settings.Toggle("privacy").SetAsync(true);
+        settings.BackCommand.Execute(null);
+        Assert.True(h.Main.IsHome);
+        Assert.Single(h.Main.Rows, row => row.Group == CleanerGroup.Privacy);
+
+        settings = Open(h);
+        await settings.Toggle("privacy").SetAsync(false);
+        settings.BackCommand.Execute(null);
+        Assert.True(h.Main.IsHome);
+        Assert.DoesNotContain(h.Main.Rows, row => row.Group == CleanerGroup.Privacy);
     }
 
     [Fact]
