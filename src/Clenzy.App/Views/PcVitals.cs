@@ -9,7 +9,7 @@ namespace Clenzy.App.Views;
 internal sealed class PcVitals : UserControl
 {
     private readonly StackPanel _sections = new();
-    private static readonly Color Mint = Color.FromRgb(57, 230, 180);
+    private static readonly Color GpuBlue = Color.FromRgb(137, 167, 255);
     private static readonly Color Blue = Color.FromRgb(94, 200, 252);
     private static readonly Color Violet = Color.FromRgb(195, 151, 255);
 
@@ -73,16 +73,19 @@ internal sealed class PcVitals : UserControl
             stack.Children.Add(Caption(name, "SecondaryTextBrush"));
             var value = new TextBlock { Text = "—", FontSize = 17, FontWeight = FontWeights.SemiBold };
             stack.Children.Add(value);
-            value.Foreground = new SolidColorBrush(ThemeManager.IsDark ? accent : Color.FromRgb(19, 91, 79));
+            value.Foreground = new SolidColorBrush(ThemeManager.IsDark ? accent : Color.FromRgb(28, 79, 150));
             var trend = new TrendLine(accent) { Height = 26, Margin = new Thickness(0, 4, 0, 0) };
             stack.Children.Add(trend);
-            stack.Margin = new Thickness(0, 0, 18, 9);
-            cards.Children.Add(stack);
+            var card = new Border { Child = stack, CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 5, 12, 6),
+                Margin = new Thickness(0, 0, 8, 0), BorderThickness = new Thickness(1) };
+            card.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+            card.SetResourceReference(Border.BorderBrushProperty, "DividerBrush");
+            cards.Children.Add(card);
             return (value, trend);
         }
         var cpu = Metric("CPU", Blue);
         var memory = Metric("Memory", Violet);
-        var gpu = Metric("GPU", Mint);
+        var gpu = Metric("GPU", GpuBlue);
         bool readingGpu = false;
         _sections.Children.Add(cards);
         ulong previousIdle = 0, previousTotal = 0;
@@ -140,7 +143,7 @@ internal sealed class PcVitals : UserControl
 
         protected override void OnRender(DrawingContext context)
         {
-            var pen = new Pen(new SolidColorBrush(ThemeManager.IsDark ? color : Color.FromRgb(20, 103, 87)), 1.6);
+            var pen = new Pen(new SolidColorBrush(ThemeManager.IsDark ? color : Color.FromRgb(28, 79, 150)), 1.6);
             Point? previous = null;
             int index = 32 - _samples.Count;
             foreach (var sample in _samples)

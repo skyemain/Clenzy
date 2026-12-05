@@ -3,6 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:Clenzy.App.Views"
         xmlns:vm="clr-namespace:Clenzy.Presentation.ViewModels;assembly=Clenzy.Presentation"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        WindowStyle="None" ResizeMode="CanResize"
         Title="Clenzy" Width="1120" Height="680" MinWidth="940" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBackgroundBrush}" TextElement.Foreground="{DynamicResource TextBrush}"
@@ -10,6 +12,10 @@
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         Icon="Assets/Clenzy.ico"
         AutomationProperties.Name="Clenzy">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0"
+                            CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:ReviewViewModel}"><views:ReviewView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DetailsViewModel}"><views:DetailsView /></DataTemplate>
@@ -18,13 +24,25 @@
     </Window.Resources>
     <Grid Background="{DynamicResource WindowBackgroundBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="44" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.RowSpan="2" Background="{DynamicResource AmbientBrush}" IsHitTestVisible="False" />
+        <Border Grid.RowSpan="3" Background="{DynamicResource AmbientBrush}" IsHitTestVisible="False" />
 
-        <Grid Margin="40,18,32,6" Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibility}}">
+        <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Background="{DynamicResource WindowBackgroundBrush}">
+            <DockPanel Margin="18,0,6,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource FlatAction}" Content="−" Width="40" Click="MinimizeWindow" AutomationProperties.Name="Minimize"/>
+                    <Button x:Name="ResizeWindowButton" Style="{StaticResource FlatAction}" Content="□" Width="40" Click="ToggleWindowSize" AutomationProperties.Name="Maximize"/>
+                    <Button Style="{StaticResource FlatAction}" Content="×" Width="40" Click="CloseWindow" AutomationProperties.Name="Close"/>
+                </StackPanel>
+                <TextBlock Text="✦  Clenzy" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="40,12,32,6" Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Image Source="/Assets/Clenzy.png" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality" />
                 <TextBlock Text="CLENZY" FontFamily="{StaticResource MonoFont}" FontSize="13" FontWeight="SemiBold"
@@ -42,7 +60,7 @@
             </StackPanel>
         </Grid>
 
-        <Grid Margin="32,18,40,6" Visibility="{Binding IsHome, Converter={StaticResource InverseBoolToVisibility}}">
+        <Grid Grid.Row="1" Margin="32,12,40,6" Visibility="{Binding IsHome, Converter={StaticResource InverseBoolToVisibility}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -53,8 +71,8 @@
                        VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.HeadingLevel="Level1" />
         </Grid>
 
-        <Border x:Name="DebloatSurface" Grid.RowSpan="2" Panel.ZIndex="10" Visibility="Collapsed" Background="{DynamicResource WindowBackgroundBrush}"><ContentControl x:Name="DebloatHost"/></Border>
-        <Grid Grid.Row="1">
+        <Border x:Name="DebloatSurface" Grid.Row="1" Grid.RowSpan="2" Panel.ZIndex="10" Visibility="Collapsed" Background="{DynamicResource WindowBackgroundBrush}"><ContentControl x:Name="DebloatHost"/></Border>
+        <Grid Grid.Row="2">
             <views:HomeView Visibility="{Binding IsHome, Converter={StaticResource BoolToVisibility}}" />
             <ContentControl Content="{Binding CurrentPage}" IsTabStop="False"
                             Visibility="{Binding IsHome, Converter={StaticResource InverseBoolToVisibility}}" />

@@ -46,8 +46,24 @@ public partial class MainWindow : Window
         Closed += (_, _) => diskMonitor.Stop();
         PreviewKeyDown += OnPreviewKeyDown;
         StateChanged += OnStateChanged;
+        StateChanged += (_, _) =>
+        {
+            bool maximized = WindowState == WindowState.Maximized;
+            ResizeWindowButton.Content = maximized ? "❐" : "□";
+            System.Windows.Automation.AutomationProperties.SetName(ResizeWindowButton, maximized ? "Restore" : "Maximize");
+        };
         Closing += OnClosing;
     }
+
+    private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+    private void ToggleWindowSize(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+
+    private void CloseWindow(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
 
     private async void DeepCleanClick(object sender, RoutedEventArgs e) => await _viewModel.RunDeepCleanAsync();
 
