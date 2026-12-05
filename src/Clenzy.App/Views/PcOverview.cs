@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Clenzy.Core.Models;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,38 +16,58 @@ internal sealed class PcOverview : UserControl
 
     internal PcStorageMap StorageMap { get; }
 
-    public PcOverview(string? storageRoot = null)
+    public PcOverview(string? storageRoot = null, ScanReport? lastScan = null, Action? scan = null, Action<string>? largeFiles = null)
     {
         var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
         string available = "Storage unavailable";
         string capacity = "System drive";
         double used = 0;
+        bool? lowSpace = null;
         try
         {
             long total = drive.TotalSize;
             long free = drive.AvailableFreeSpace;
             available = $"{free / 1073741824d:N1} GB available";
             capacity = $"{(total - free) / 1073741824d:N1} GB used of {total / 1073741824d:N1} GB · {drive.Name}";
+            lowSpace = free < Math.Min(10L << 30, total / 10);
             used = 100d * (total - free) / Math.Max(1, total);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
 
         var heading = new DockPanel();
-        var freeLabel = Caption(available, "AccentBrush");
-        freeLabel.FontSize = 19;
-        freeLabel.FontWeight = FontWeights.SemiBold;
-        DockPanel.SetDock(freeLabel, Dock.Right);
-        heading.Children.Add(freeLabel);
-        heading.Children.Add(new TextBlock { Text = $"System storage · {drive.Name}", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        if (scan != null)
+        {
+            var action = new Button { Content = lastScan == null ? "Scan for cleanup" : "Scan again", VerticalAlignment = VerticalAlignment.Center };
+            action.SetResourceReference(StyleProperty, "AccentButton");
+            action.Click += (_, _) => scan();
+            DockPanel.SetDock(action, Dock.Right);
+            heading.Children.Add(action);
+        }
+        var summary = new StackPanel();
+        summary.Children.Add(Caption($"System storage · {drive.Name}", "SecondaryTextBrush"));
+        summary.Children.Add(new TextBlock { Text = available, FontSize = 32, FontWeight = FontWeights.SemiBold });
+        var assessment = lowSpace switch
+        {
+            true => "Storage is running low.",
+            false => "Storage looks healthy.",
+            _ => "Windows did not report drive capacity."
+        };
+        summary.Children.Add(Caption(assessment, lowSpace == true ? "WarningBrush" : "SecondaryTextBrush"));
+        if (lastScan != null)
+        {
+            var previous = StorageExplorer.FormatBytes(lastScan.EligibleBytes);
+            summary.Children.Add(Caption($"Last Deep Clean scan found {previous} eligible · {lastScan.CompletedAt.LocalDateTime:g}", "SecondaryTextBrush"));
+        }
+        heading.Children.Add(summary);
         _sections.Children.Add(heading);
         _sections.Children.Add(new ProgressBar { Height = 8, Maximum = 100, Value = used, Margin = new Thickness(0, 9, 0, 5),
             Visibility = available == "Storage unavailable" ? Visibility.Collapsed : Visibility.Visible, ToolTip = "Used share of the system drive" });
         _sections.Children.Add(Caption(capacity, "SecondaryTextBrush"));
         Divider();
-        AddPerformance();
-        Divider();
-        StorageMap = new PcStorageMap(storageRoot);
+        StorageMap = new PcStorageMap(storageRoot, scan, largeFiles);
         _sections.Children.Add(StorageMap);
+        Divider();
+        AddPerformance();
         Content = new ScrollViewer { Content = _sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 

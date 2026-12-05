@@ -14,6 +14,11 @@ internal sealed class PcStorageMap : StackPanel
         Color.FromRgb(226, 195, 146), Color.FromRgb(155, 200, 192)
     ];
 
+    private readonly StackPanel _summary = new();
+    private readonly StackPanel _explorer = new() { Visibility = Visibility.Collapsed };
+    private readonly Action? _reviewCaches;
+    private readonly Action<string>? _reviewLargeFiles;
+    private readonly Button _toggle = new() { Content = "Explore storage", IsEnabled = false };
     private readonly WrapPanel _path = new();
     private readonly Grid _tiles = new();
     private readonly StackPanel _rows = new();
@@ -25,11 +30,21 @@ internal sealed class PcStorageMap : StackPanel
     private readonly string _rootPath;
     internal Task ScanCompletion { get; private set; } = Task.CompletedTask;
 
-    public PcStorageMap(string? rootPath = null)
+    public PcStorageMap(string? rootPath = null, Action? reviewCaches = null, Action<string>? reviewLargeFiles = null)
     {
         _rootPath = rootPath ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Children.Add(new TextBlock { Text = "Storage map", FontSize = 18, FontWeight = FontWeights.SemiBold });
-        Children.Add(_path);
+        _reviewCaches = reviewCaches;
+        _reviewLargeFiles = reviewLargeFiles;
+        var heading = new DockPanel();
+        _toggle.SetResourceReference(StyleProperty, "LinkButton");
+        DockPanel.SetDock(_toggle, Dock.Right);
+        heading.Children.Add(_toggle);
+        heading.Children.Add(new TextBlock { Text = "What’s using space", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        Children.Add(heading);
+        Children.Add(_summary);
+        Children.Add(_explorer);
+        _explorer.Children.Add(_path);
+        _toggle.Click += (_, _) => SetExpanded(_explorer.Visibility != Visibility.Visible);
         var body = new Grid { Height = 180, Margin = new Thickness(0, 6, 0, 0) };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -38,7 +53,7 @@ internal sealed class PcStorageMap : StackPanel
         var list = new ScrollViewer { Content = _rows, Margin = new Thickness(14, 0, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetColumn(list, 1);
         body.Children.Add(list);
-        Children.Add(body);
+        _explorer.Children.Add(body);
         _status.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
         Children.Add(_status);
         Loaded += (_, _) => ScanCompletion = ScanAsync();
@@ -60,7 +75,8 @@ internal sealed class PcStorageMap : StackPanel
             _skipped = skipped;
             _trail.Clear();
             _trail.Add(root);
-            RenderFolder();
+            RenderSummary(root);
+            if (_explorer.Visibility == Visibility.Visible) RenderFolder();
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
@@ -68,15 +84,68 @@ internal sealed class PcStorageMap : StackPanel
         finally { if (_scan == operation) _scan = null; }
     }
 
+    private void RenderSummary(Entry root)
+    {
+        _summary.Children.Clear();
+        _toggle.IsEnabled = true;
+        var largest = (root.Children ?? []).Where(entry => entry.Children != null && entry.Bytes > 0)
+            .OrderByDescending(entry => entry.Bytes).Take(3).ToArray();
+        foreach (var entry in largest)
+        {
+            var line = new DockPanel { Margin = new Thickness(0, 3, 0, 3), LastChildFill = true };
+            var action = new Button { Content = "Open folder" };
+            action.SetResourceReference(StyleProperty, "LinkButton");
+            if (entry.Info.Name.Equals("AppData", StringComparison.OrdinalIgnoreCase) && _reviewCaches != null)
+            {
+                action.Content = "Scan app caches";
+                action.Click += (_, _) => _reviewCaches();
+            }
+            else if (entry.Info.Name.Equals("Downloads", StringComparison.OrdinalIgnoreCase) && _reviewLargeFiles != null)
+            {
+                action.Content = "Review large files";
+                action.Click += (_, _) => _reviewLargeFiles(entry.Info.FullName);
+            }
+            else
+            {
+                action.Click += (_, _) =>
+                {
+                    SetExpanded(true);
+                    _trail.RemoveRange(1, _trail.Count - 1);
+                    Open(entry);
+                };
+            }
+            DockPanel.SetDock(action, Dock.Right);
+            line.Children.Add(action);
+            line.Children.Add(new TextBlock { Text = $"{entry.Info.Name}  ·  {StorageExplorer.FormatBytes(entry.Bytes)}",
+                VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+            _summary.Children.Add(line);
+        }
+        _status.Text = largest.Length == 0 ? "No measurable folders found in your profile."
+            : "Largest measured folders in your profile. Sizes include files you may want to keep.";
+        if (_skipped > 0) _status.Text += $" {_skipped:N0} entries skipped.";
+    }
+
+    private void SetExpanded(bool expanded)
+    {
+        _explorer.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        _summary.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        _toggle.Content = expanded ? "Show summary" : "Explore storage";
+        if (expanded) RenderFolder();
+        else RenderSummary(_trail[0]);
+    }
+
     internal void VerifyDrillDown()
     {
+        if (_summary.Children.Count != 3 || _explorer.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("The overview should start with exactly three folders and a closed storage explorer.");
+        SetExpanded(true);
         var root = _trail.Single();
         var nested = root.Children!.First(entry => entry.Children is { Count: > 0 });
         Open(nested);
         if (_trail.Count != 2 || _rows.Children.Count != nested.Children!.Count)
             throw new InvalidOperationException("Storage map did not display the selected folder.");
         _trail.RemoveAt(1);
-        RenderFolder();
+        SetExpanded(false);
     }
 
     private void RenderFolder()

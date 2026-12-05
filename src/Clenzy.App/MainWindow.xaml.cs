@@ -56,14 +56,31 @@ public partial class MainWindow : Window
         ShowOverview();
     }
 
+    private bool _overviewFolderOpen;
+
     private void ShowOverview()
     {
         ToolsTitle.Text = "Your PC overview";
-        ToolsHost.Content = new Views.PcOverview();
+        _overviewFolderOpen = false;
+        var lastScan = _viewModel.LastScan;
+        if (lastScan is { WasCanceled: true } || lastScan?.Modules.Any(module =>
+            module.ModuleId == "system.app-caches" && module.Status != Clenzy.Core.Models.ModuleScanStatus.Disabled) != true)
+            lastScan = null;
+        ToolsHost.Content = new Views.PcOverview(lastScan: lastScan, scan: () =>
+        {
+            HideTools();
+            _ = _viewModel.RunDeepCleanAsync();
+        }, largeFiles: folder =>
+        {
+            _overviewFolderOpen = true;
+            ToolsTitle.Text = "Large & old files";
+            ToolsHost.Content = new Views.StorageExplorer(1, folder);
+        });
     }
 
     private void ShowAdvancedTools(object sender, RoutedEventArgs e)
     {
+        _overviewFolderOpen = false;
         ToolsTitle.Text = "Advanced tools";
         ToolsHost.Content = new Views.PcTools(
             (title, mode, path) =>
@@ -88,7 +105,8 @@ public partial class MainWindow : Window
     {
         if (ToolsHost.Content is Views.StorageExplorer or Views.PcUpdates)
         {
-            ShowAdvancedTools(this, new RoutedEventArgs());
+            if (_overviewFolderOpen) ShowOverview();
+            else ShowAdvancedTools(this, new RoutedEventArgs());
             return;
         }
         if (ToolsHost.Content is Views.PcTools)
