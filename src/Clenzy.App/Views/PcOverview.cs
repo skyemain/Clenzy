@@ -13,9 +13,8 @@ internal sealed class PcOverview : UserControl
     private static readonly Color Mint = Color.FromRgb(57, 230, 180);
     private static readonly Color Blue = Color.FromRgb(94, 200, 252);
     private static readonly Color Violet = Color.FromRgb(195, 151, 255);
-    private static readonly Color Amber = Color.FromRgb(255, 181, 103);
 
-    public PcOverview(Action<string, int, string?> explore, Action maintenance, Action deepClean, Action updates)
+    public PcOverview()
     {
         var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
         string available = "Storage unavailable";
@@ -31,54 +30,29 @@ internal sealed class PcOverview : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
 
-        var hero = new Grid();
-        hero.ColumnDefinitions.Add(new ColumnDefinition());
-        hero.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var disk = new StackPanel { Margin = new Thickness(4, 0, 24, 0) };
-        disk.Children.Add(Caption("System storage", "AccentBrush"));
-        disk.Children.Add(new TextBlock { Text = available, FontSize = 22, FontWeight = FontWeights.SemiBold });
-        disk.Children.Add(Caption(capacity, "SecondaryTextBrush"));
-        var meter = new ProgressBar { Height = 4, Maximum = 100, Value = used, Margin = new Thickness(0, 10, 0, 0) };
-        meter.SetResourceReference(ForegroundProperty, "AccentBrush");
-        meter.ToolTip = "Filled portion shows used space";
-        disk.Children.Add(meter);
-        disk.Children.Add(Caption($"{used:0}% used  ·  {100 - used:0}% available", "SecondaryTextBrush"));
-        if (available == "Storage unavailable")
-        {
-            meter.Visibility = Visibility.Collapsed;
-            disk.Children.RemoveAt(disk.Children.Count - 1);
-        }
-        hero.Children.Add(disk);
-        var clean = new Button { Content = "Scan for deep cleanup", VerticalAlignment = VerticalAlignment.Center };
-        clean.SetResourceReference(StyleProperty, "AccentButton");
-        clean.Click += (_, _) => deepClean();
-        Grid.SetColumn(clean, 1);
-        hero.Children.Add(clean);
-        var surface = new Border { Child = hero, Padding = new Thickness(12), CornerRadius = new CornerRadius(17),
-            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromArgb(95, Mint.R, Mint.G, Mint.B)) };
-        surface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
-        _sections.Children.Add(surface);
-
+        var heading = new DockPanel();
+        var freeLabel = Caption(available, "AccentBrush");
+        freeLabel.FontSize = 19;
+        freeLabel.FontWeight = FontWeights.SemiBold;
+        DockPanel.SetDock(freeLabel, Dock.Right);
+        heading.Children.Add(freeLabel);
+        heading.Children.Add(new TextBlock { Text = $"System storage · {drive.Name}", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        _sections.Children.Add(heading);
+        _sections.Children.Add(new ProgressBar { Height = 8, Maximum = 100, Value = used, Margin = new Thickness(0, 9, 0, 5),
+            Visibility = available == "Storage unavailable" ? Visibility.Collapsed : Visibility.Visible, ToolTip = "Used share of the system drive" });
+        _sections.Children.Add(Caption(capacity, "SecondaryTextBrush"));
+        Divider();
         AddPerformance();
-        Group("Storage", 4,
-            ("Storage map", "Browse folders by size", Mint, () => explore("Storage map", 0, null)),
-            ("Developer storage", "Dependencies, caches and models", Mint, () => explore("Developer storage", 5, null)),
-            ("Installed apps", "Find apps and inspect their folders", Blue, () => AppInventory.Show(null, path => explore("App storage", 0, path))),
-            ("Cloud files", "Manage offline copies in Explorer", Blue, StorageExplorer.OpenCloudFolders));
-        Group("Declutter", 4,
-            ("Large & old files", "Review bulky or older files", Violet, () => explore("Large & old files", 1, null)),
-            ("Duplicates", "Find exact copies", Violet, () => explore("Duplicates", 2, null)),
-            ("Similar photos", "Compare visually matched photos", Violet, () => explore("Similar photos", 3, null)),
-            ("Videos", "Find space used by video files", Violet, () => explore("Videos", 4, null)));
-        Group("Maintenance", 2,
-            ("Windows maintenance", "Review startup and Windows cleanup tools", Mint, maintenance),
-            ("Recycle Bin", "Restore recently removed files", Amber, () => Process.Start(new ProcessStartInfo("shell:RecycleBinFolder") { UseShellExecute = true })?.Dispose()));
-
-        Group("Security & updates", 2,
-            ("Windows updates", "Check available system updates", Amber, updates),
-            ("Windows Security", "Open protection settings", Blue, () => Process.Start(new ProcessStartInfo("windowsdefender:") { UseShellExecute = true })?.Dispose()));
-
+        Divider();
+        _sections.Children.Add(new PcStorageMap());
         Content = new ScrollViewer { Content = _sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    private void Divider()
+    {
+        var line = new Border { Height = 1, Margin = new Thickness(0, 14, 0, 14) };
+        line.SetResourceReference(Border.BackgroundProperty, "DividerBrush");
+        _sections.Children.Add(line);
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
@@ -87,18 +61,20 @@ internal sealed class PcOverview : UserControl
 
     private void AddPerformance()
     {
-        _sections.Children.Add(new TextBlock { Text = "Live performance", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 5) });
+        _sections.Children.Add(new TextBlock { Text = "Live performance", FontWeight = FontWeights.SemiBold, FontSize = 18, Margin = new Thickness(0, 0, 0, 5) });
         var cards = new UniformGrid { Columns = 3 };
-        TextBlock Metric(string name, Color accent)
+        (TextBlock Value, TrendLine Trend) Metric(string name, Color accent)
         {
             var stack = new StackPanel();
             stack.Children.Add(Caption(name, "SecondaryTextBrush"));
             var value = new TextBlock { Text = "—", FontSize = 17, FontWeight = FontWeights.SemiBold };
             stack.Children.Add(value);
             value.Foreground = new SolidColorBrush(ThemeManager.IsDark ? accent : Color.FromRgb(19, 91, 79));
+            var trend = new TrendLine(accent) { Height = 26, Margin = new Thickness(0, 4, 0, 0) };
+            stack.Children.Add(trend);
             stack.Margin = new Thickness(0, 0, 18, 9);
             cards.Children.Add(stack);
-            return value;
+            return (value, trend);
         }
         var cpu = Metric("CPU", Blue);
         var memory = Metric("Memory", Violet);
@@ -114,15 +90,19 @@ internal sealed class PcOverview : UserControl
             {
                 ulong total = kernel + user;
                 if (previousTotal > 0 && total > previousTotal && idle >= previousIdle)
-                    cpu.Text = $"{Math.Clamp(1d - (double)(idle - previousIdle) / (total - previousTotal), 0d, 1d):P0}";
+                {
+                    var load = Math.Clamp(1d - (double)(idle - previousIdle) / (total - previousTotal), 0d, 1d);
+                    cpu.Value.Text = $"{load:P0}";
+                    cpu.Trend.Add(load);
+                }
                 previousIdle = idle;
                 previousTotal = total;
             }
             try
             {
                 var status = ram.GetStatus();
-                memory.Text = $"{(status.TotalBytes - status.AvailableBytes) / 1073741824d:N1} / {status.TotalBytes / 1073741824d:N1} GB";
-
+                memory.Value.Text = $"{(status.TotalBytes - status.AvailableBytes) / 1073741824d:N1} / {status.TotalBytes / 1073741824d:N1} GB";
+                memory.Trend.Add((status.TotalBytes - status.AvailableBytes) / (double)Math.Max(1L, status.TotalBytes));
             }
             catch (System.ComponentModel.Win32Exception) { }
             if (readingGpu) return;
@@ -130,7 +110,11 @@ internal sealed class PcOverview : UserControl
             try
             {
                 var usage = await Task.Run(GpuUsage.Read);
-                if (IsLoaded) gpu.Text = usage is double percent ? $"{percent:0}%" : "Unavailable";
+                if (IsLoaded)
+                {
+                    gpu.Value.Text = usage is double percent ? $"{percent:0}%" : "Unavailable";
+                    gpu.Trend.Add(usage / 100);
+                }
             }
             finally { readingGpu = false; }
         }
@@ -139,33 +123,32 @@ internal sealed class PcOverview : UserControl
         timer.Tick += (_, _) => Sample();
     }
 
-    private void Group(string title, int columns, params (string Title, string Description, Color Accent, Action Open)[] tools)
+    private sealed class TrendLine(Color color) : FrameworkElement
     {
-        var heading = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 5) };
-        _sections.Children.Add(heading);
-        var cards = new UniformGrid { Columns = Math.Min(2, columns) };
-        foreach (var tool in tools)
+        private readonly Queue<double?> _samples = new();
+
+        public void Add(double? sample)
         {
-            var content = new DockPanel();
-            var arrow = Caption("›", "AccentBrush");
-            arrow.FontSize = 19;
-            arrow.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(arrow, Dock.Right);
-            content.Children.Add(arrow);
-            var labels = new StackPanel();
-            labels.Children.Add(new TextBlock { Text = tool.Title, FontWeight = FontWeights.SemiBold, FontSize = 14 });
-            labels.Children.Add(Caption(tool.Description, "SecondaryTextBrush"));
-            content.Children.Add(labels);
-            var card = new Button { Content = content, Margin = new Thickness(0, 0, 16, 0) };
-            card.SetResourceReference(StyleProperty, "FlatAction");
-            System.Windows.Automation.AutomationProperties.SetName(card, tool.Title);
-            card.Click += (_, _) => tool.Open();
-            cards.Children.Add(card);
+            _samples.Enqueue(sample);
+            if (_samples.Count > 32) _samples.Dequeue();
+            InvalidateVisual();
         }
-        _sections.Children.Add(cards);
-        var rule = new Border { Height = 1, Margin = new Thickness(0, 4, 0, 2) };
-        rule.SetResourceReference(Border.BackgroundProperty, "DividerBrush");
-        _sections.Children.Add(rule);
+
+        protected override void OnRender(DrawingContext context)
+        {
+            var pen = new Pen(new SolidColorBrush(ThemeManager.IsDark ? color : Color.FromRgb(20, 103, 87)), 1.6);
+            Point? previous = null;
+            int index = 32 - _samples.Count;
+            foreach (var sample in _samples)
+            {
+                Point? next = sample is double value
+                    ? new Point(ActualWidth * index / 31, (ActualHeight - 3) * (1 - Math.Clamp(value, 0, 1)) + 1)
+                    : null;
+                if (previous is Point from && next is Point to) context.DrawLine(pen, from, to);
+                previous = next;
+                index++;
+            }
+        }
     }
 
     private static TextBlock Caption(string text, string brush)

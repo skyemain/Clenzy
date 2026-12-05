@@ -12,7 +12,7 @@ namespace Clenzy.App.Views;
 
 internal sealed class StorageExplorer : UserControl
 {
-    private sealed record Entry(FileSystemInfo Info, long Bytes, List<Entry>? Children = null, string Group = "");
+    internal sealed record Entry(FileSystemInfo Info, long Bytes, List<Entry>? Children = null, string Group = "");
     private readonly ListBox _items = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new Thickness(0) };
     private readonly TextBlock _status = new() { Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly WrapPanel _bar = new() { Margin = new Thickness(0, 0, 0, 10) };
@@ -145,7 +145,7 @@ internal sealed class StorageExplorer : UserControl
         if (_root != null) RefreshItems();
     }
 
-    private static Entry Read(DirectoryInfo dir, CancellationToken token, ref int skipped)
+    internal static Entry Read(DirectoryInfo dir, CancellationToken token, ref int skipped)
     {
         List<Entry> children = [];
         try
@@ -166,7 +166,7 @@ internal sealed class StorageExplorer : UserControl
     }
 
     private static IEnumerable<Entry> Files(Entry node) => node.Children == null ? [node] : node.Children.SelectMany(Files);
-    private static string FormatBytes(long bytes) => bytes >= 1L << 30 ? $"{bytes / 1073741824d:N1} GB" : bytes >= 1L << 20 ? $"{bytes / 1048576d:N1} MB" : $"{bytes:N0} B";
+    internal static string FormatBytes(long bytes) => bytes >= 1L << 30 ? $"{bytes / 1073741824d:N1} GB" : bytes >= 1L << 20 ? $"{bytes / 1048576d:N1} MB" : $"{bytes:N0} B";
     private async void RefreshItems()
     {
         if (_current == null) return;

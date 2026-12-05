@@ -58,6 +58,7 @@
         <DockPanel x:Name="ToolsSurface" Grid.RowSpan="2" Panel.ZIndex="11" Visibility="Collapsed" Background="{DynamicResource WindowBackgroundBrush}" Margin="0">
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="32,20,32,16">
                 <Button Content="‹ Back" Click="CloseTools" Margin="0,0,20,0"/>
+                <Button Content="Advanced tools" Style="{StaticResource LinkButton}" Click="ShowAdvancedTools" Margin="0,0,16,0"/>
                 <TextBlock x:Name="ToolsTitle" Text="Your PC overview" Style="{StaticResource PageTitle}"/>
             </StackPanel>
             <ContentControl x:Name="ToolsHost" Margin="32,0,32,24"/>

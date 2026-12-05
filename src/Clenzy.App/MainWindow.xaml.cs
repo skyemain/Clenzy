@@ -59,16 +59,22 @@ public partial class MainWindow : Window
     private void ShowOverview()
     {
         ToolsTitle.Text = "Your PC overview";
-        ToolsHost.Content = new Views.PcOverview(
+        ToolsHost.Content = new Views.PcOverview();
+    }
+
+    private void ShowAdvancedTools(object sender, RoutedEventArgs e)
+    {
+        ToolsTitle.Text = "Advanced tools";
+        ToolsHost.Content = new Views.PcTools(
             (title, mode, path) =>
             {
                 ToolsTitle.Text = title;
                 ToolsHost.Content = new Views.StorageExplorer(mode, path);
             },
-            () => { CloseTools(this, new RoutedEventArgs()); DebloatClick(this, new RoutedEventArgs()); },
+            () => { HideTools(); DebloatClick(this, new RoutedEventArgs()); },
             () =>
             {
-                CloseTools(this, new RoutedEventArgs());
+                HideTools();
                 _ = _viewModel.RunDeepCleanAsync();
             },
             () =>
@@ -82,9 +88,19 @@ public partial class MainWindow : Window
     {
         if (ToolsHost.Content is Views.StorageExplorer or Views.PcUpdates)
         {
+            ShowAdvancedTools(this, new RoutedEventArgs());
+            return;
+        }
+        if (ToolsHost.Content is Views.PcTools)
+        {
             ShowOverview();
             return;
         }
+        HideTools();
+    }
+
+    private void HideTools()
+    {
         ToolsSurface.Visibility = Visibility.Collapsed;
         ToolsHost.Content = null;
     }
