@@ -61,7 +61,12 @@ public partial class MainWindow : Window
         page.EmbeddedOwner = this;
         page.ExitRequested = () => {
             DebloatHost.Content = null; DebloatSurface.Visibility = Visibility.Collapsed;
-            if (page.DiskCleanupRequested) _ = _viewModel.ReviewWindows11DiskCleanupAsync();
+            if (page.DiskCleanupRequested)
+            {
+                if (_viewModel.CurrentPage is SettingsViewModel settings && settings.BackCommand.CanExecute(null))
+                    settings.BackCommand.Execute(null);
+                _ = _viewModel.ReviewWindows11DiskCleanupAsync();
+            }
             if (page.AdministratorRequested && _viewModel.RestartAsAdministratorCommand.CanExecute(null)) _viewModel.RestartAsAdministratorCommand.Execute(null);
         };
     }

@@ -36,10 +36,10 @@ public partial class App : Application
         if (e.Args.Contains("--settings-smoke", StringComparer.OrdinalIgnoreCase))
         {
             ThemeManager.Start(false);
-            var settings = new Views.SettingsView();
-            var window = new Window { Width = 1100, Height = 820, Content = settings };
+            var settingsPreview = new Views.SettingsView();
+            var window = new Window { Width = 1100, Height = 820, Content = settingsPreview };
             window.SetResourceReference(Window.BackgroundProperty, "WindowBackgroundBrush");
-            settings.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
+            settingsPreview.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "TextBrush");
             MainWindow = window;
             window.ContentRendered += (_, _) =>
             {
