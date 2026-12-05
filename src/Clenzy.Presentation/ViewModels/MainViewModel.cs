@@ -52,9 +52,10 @@ public sealed class MainViewModel : ObservableObject
         {
             new(CleanerGroup.SystemJunk, "Temp, Prefetch, caches, logs and crash reports"),
             new(CleanerGroup.Chrome, "Chrome and Edge profile caches", "BROWSER"),
-            new(CleanerGroup.Registry, "Broken entries, only fixed after your review"),
-            new(CleanerGroup.Privacy, "Run history and recent items, opt-in")
+            new(CleanerGroup.Registry, "Broken entries, only fixed after your review")
         };
+
+        RefreshPrivacyRow();
 
         PrimaryCommand = new AsyncRelayCommand(() => RunAsync(automatic: false), () => CanStart, OnUnexpectedError);
         CancelAutoCommand = new RelayCommand(CancelAuto, () => ShowAuto);
@@ -759,8 +760,25 @@ public sealed class MainViewModel : ObservableObject
 
     private void CloseSettings()
     {
+        RefreshPrivacyRow();
         CurrentPage = null;
         RefreshLastCleaned();
+    }
+
+    private void RefreshPrivacyRow()
+    {
+        var row = Rows.FirstOrDefault(row => row.Group == CleanerGroup.Privacy);
+        if (_ctx.Settings.Current.ClearActivityHistory)
+        {
+            if (row is null)
+            {
+                Rows.Add(new CategoryRowViewModel(CleanerGroup.Privacy, "Run history, recent items and typed Explorer paths"));
+            }
+        }
+        else if (row is not null)
+        {
+            Rows.Remove(row);
+        }
     }
 
     private void OpenDetails()
