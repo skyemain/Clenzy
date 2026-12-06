@@ -14,6 +14,15 @@
       "source_commit": "c211228b728e460f05b04ae91be0bed4842e061a",
       "build_run": "https://github.com/skyemain/VCleaner/actions/runs/40770316227",
       "signing": "ad-hoc; not notarized"
+    },
+    {
+      "platform": "macos",
+      "version": "1.0.3",
+      "build": 22,
+      "file": "macos/Clenzy-1.0.3-mac-universal.dmg",
+      "sha256": "3632b65470e290d75a93619ba050fa4ea97d2c9b2112ad9a5ba216f617839fb5",
+      "distribution_commit": "e67b44ce7bc7841354269554686407ea91a2d273",
+      "signing": "ad-hoc; not notarized"
     }
   ],
   "development_branches": {
