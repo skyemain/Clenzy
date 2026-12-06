@@ -8,4 +8,4 @@ Clenzy analyzes and compresses your media on the device. It does not send your p
 
 Clenzy includes Google ML Kit. Google documents that its Android SDKs can transmit device and app information, installation identifiers, performance metrics, feature usage and error information for diagnostics and usage analytics over HTTPS. For details, see [Google’s ML Kit data disclosures](https://developers.google.com/ml-kit/android-data-disclosure).
 
-For support or privacy questions, [contact the Clenzy project](https://github.com/skyemain/VCleaner/issues/new). Do not include private files in a public issue.
+For support or privacy questions, [contact the Clenzy project](https://play.google.com/store/apps/details?id=com.skyemain.clenzy). Do not include private files in a public issue.
