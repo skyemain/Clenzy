@@ -7,11 +7,11 @@
   "releases": [
     {
       "platform": "macos",
-      "version": "1.0.3",
-      "build": 22,
-      "file": "macos/Clenzy-1.0.3-mac-universal.dmg",
-      "sha256": "3632b65470e290d75a93619ba050fa4ea97d2c9b2112ad9a5ba216f617839fb5",
-      "distribution_commit": "e67b44ce7bc7841354269554686407ea91a2d273",
+      "version": "1.0.4",
+      "build": 23,
+      "file": "macos/Clenzy-1.0.4-mac-universal.dmg",
+      "sha256": "0a962bc5822150a89c7bcfce6dbc26328bd424765f279a814bd4c29c42680555",
+      "distribution_commit": "a71ea09a1f9481d223ed350c05d70e17c3e94e10",
       "signing": "ad-hoc; not notarized"
     }
   ],
