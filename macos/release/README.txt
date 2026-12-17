@@ -1,11 +1,11 @@
-Clenzy 1.0.3 for macOS 13 and newer (Apple silicon and Intel).
+Clenzy 1.0.4 for macOS 13 and newer (Apple silicon and Intel).
 
 Share Clenzy-latest-mac-universal.dmg for the latest successful build.
-Clenzy-1.0.3-mac-universal.dmg is the same build with its version in the filename.
+Clenzy-1.0.4-mac-universal.dmg is the same build with its version in the filename.
 Verify downloads against SHA256SUMS.txt.
 
-Source: mac branch, version 1.0.3
-Build: locally verified universal Release, 67 tests passed.
+Source: mac branch, version 1.0.4
+Build: 23, universal for Apple silicon and Intel.
 
 Quit CleanSlate or Clenzy, then drag Clenzy to Applications.
 Replace an existing Clenzy; remove an old CleanSlate.app separately.
